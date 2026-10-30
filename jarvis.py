@@ -13,7 +13,6 @@ Usage : uv run python jarvis.py
 
 import datetime
 import os
-import queue
 import re
 import subprocess
 import threading
@@ -37,7 +36,7 @@ import sounddevice as sd
 from core import config, honnetete, journal, memoire, personnalite, registre, voix, llm
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
-from core.interruption import Detecteur, ordre_arret, transcrire_arret
+from core.interruption import Detecteur, ordre_arret, transcrire_interruption
 from core.util import nettoyer_reponse_vocale, sans_accents
 from tools.lumieres import allumer_si_nuit, charger_pieces_hue
 
@@ -57,6 +56,8 @@ def _haut_parleur():
 # par les providers (core/llm.py, core/tts.py), selon config.yaml
 # (mode: local|hybride|qualite).
 MODELE_WHISPER = config.reglage("whisper.modele", "medium")
+# 1 = decodage glouton : 2 a 3x plus rapide que 5 sur une phrase courte, quasi sans perte.
+BEAM_WHISPER = max(1, int(config.reglage("whisper.beam", 1) or 1))
 
 TAUX = 16000               # taux de TRAITEMENT : openWakeWord ET faster-whisper exigent 16 kHz
 BLOC = 1280                # 80 ms @ 16 kHz (trame attendue par openWakeWord)
@@ -258,6 +259,23 @@ def _afficher_overlay(texte):
             pass
 
 
+_REPONSE_AFFICHEE = [None]   # reponse deja montree au HUD pendant qu'elle se dit
+
+
+def _afficher_reponse_tot(texte):
+    """Montre la reponse au HUD des qu'elle est complete, sans attendre la fin de
+    la parole ; traiter() ne l'affichera pas une seconde fois."""
+    _REPONSE_AFFICHEE[0] = texte
+    _hud("dire_jarvis", texte)
+
+
+def _dire_jarvis_hud(texte):
+    """Affiche la reponse de Jarvis au HUD, sauf si elle y est deja."""
+    deja, _REPONSE_AFFICHEE[0] = _REPONSE_AFFICHEE[0], None
+    if deja is None or deja != texte:
+        _hud("dire_jarvis", texte)
+
+
 def _hud(methode, *args):
     """Relaie un appel au HUD sans jamais interrompre l'assistant."""
     if hud is None:
@@ -327,7 +345,9 @@ _CAPTURE_MUSIQUE = threading.Event()   # vrai pendant la capture Shazam : la bou
 _MICRO_MUET = threading.Event()        # vrai = wake word coupe (mute micro) : stream/call.
 # Ce que l'enceinte joue en ce moment (reference de l'annuleur d'echo, core/interruption) :
 # audio, frequence, instant de depart (time.monotonic) et numero de la phrase.
-_LECTURE = {"numero": 0, "audio": None, "taux": 0, "t0": 0.0, "active": False}
+_LECTURE = {"numero": 0, "audio": None, "taux": 0, "t0": 0.0, "active": False, "textes": []}
+# Debut d'une question dite par-dessus Jarvis : repris en tete de la capture suivante.
+_DEBUT_QUESTION = [None]
 
 
 def basculer_micro(force=None):
@@ -388,20 +408,38 @@ def dire(texte, interruptible=True):
     interruptible=False : le barge-in est desactive pendant cette phrase (utilise
     pour la question de confirmation : la reponse de l'utilisateur est un oui/non,
     pas une interruption)."""
-    if _overlay is not None and _overlay.est_muet():   # mode "silencieux visuel" :
-        return                                          # la reponse s'affiche, pas de TTS.
-    if _INTERRUPTION.is_set():
+    if _parole_coupee():
         return
+    _jouer_parole(texte, _preparer_parole(texte), interruptible)
+
+
+def _parole_coupee():
+    """Mode « silencieux visuel » (la reponse s'affiche, pas de TTS) ou interruption."""
+    return (_overlay is not None and _overlay.est_muet()) or _INTERRUPTION.is_set()
+
+
+def _preparer_parole(texte):
+    """Synthese d'une phrase : (audio, frequence), ou None (repli voix Windows)."""
+    if _parole_coupee():
+        return None
     from core.tts import prononcer, tts
-    texte = prononcer(texte)       # ex. « Jarvis » dit « Jarvisse » (affichage inchange)
-    resultat = tts().synthetiser(texte)
+    return tts().synthetiser(prononcer(texte))   # « Jarvis » dit « Jarvisse »
+
+
+def _jouer_parole(texte, resultat, interruptible=True):
+    """Joue une phrase deja synthetisee (ou la dit via SAPI si resultat vaut None)."""
+    if _parole_coupee():
+        return
+    # Ce que Jarvis dit : l'interruption ne doit pas prendre un reste de sa voix pour toi.
+    _LECTURE["textes"] = (_LECTURE["textes"] + [texte])[-2:]
     if interruptible:
         _PARLE.set()      # a partir d'ici Jarvis parle : on peut l'interrompre
     try:
         if resultat is not None:
             _jouer_audio(*resultat)
         else:
-            _dire_sapi(texte)
+            from core.tts import prononcer
+            _dire_sapi(prononcer(texte))
     finally:
         _PARLE.clear()    # fin de la parole : plus d'interruption possible
 
@@ -500,53 +538,17 @@ def nettoyer(texte):
 
 # ---------------------------------------------------------------- parole en flux
 
-FIN_PHRASE = re.compile(r"(.+?[.!?…]+[\s ]*|.+?\n)", re.S)
 
+def _parole_en_flux(outils_executes, attendre_accuse):
+    """ParoleFlux branche sur la voix de Jarvis (voir core/parole_flux.py)."""
+    from core.parole_flux import ParoleFlux
 
-def _parleur(fil):
-    """Thread qui lit les phrases au fur et a mesure qu'elles arrivent."""
-    while True:
-        phrase = fil.get()
-        if phrase is None:
-            break
-        if _INTERRUPTION.is_set():
-            continue
-        texte = phrase.strip()
-        if texte:
-            dire(texte)
+    def avant_premiere():
+        attendre_accuse()
+        _hud("etat", "parole")
 
-
-def dire_en_flux(morceaux):
-    """Consomme un generateur de fragments et les dit phrase par phrase."""
-    fil = queue.Queue()
-    thread = threading.Thread(target=_parleur, args=(fil,), daemon=True)
-    thread.start()
-
-    tampon = ""
-    complet = []
-    try:
-        for fragment in morceaux:
-            if _INTERRUPTION.is_set():
-                break
-            if not fragment:
-                continue
-            tampon += fragment
-            complet.append(fragment)
-            while True:
-                trouve = FIN_PHRASE.match(tampon)
-                if not trouve:
-                    break
-                phrase = trouve.group(1)
-                tampon = tampon[len(phrase):]
-                if len(phrase.strip()) >= 2:
-                    fil.put(phrase)
-        if tampon.strip():
-            fil.put(tampon)
-    finally:
-        fil.put(None)
-        thread.join()
-
-    return "".join(complet).strip()
+    return ParoleFlux(_preparer_parole, _jouer_parole, outils_executes=outils_executes,
+                      avant_premiere=avant_premiere, interrompu=_INTERRUPTION.is_set)
 
 
 # ---------------------------------------------------------------- dialogue
@@ -742,6 +744,32 @@ def _repondre_route_prioritaire_commune(historique, silencieux=False):
     return texte
 
 
+_SESSION = personnalite.Session()     # conversation en cours (core/personnalite.py)
+
+
+def _systeme_du_jour():
+    """Consigne systeme envoyee au modele (meme debut pour toutes les questions du
+    jour : le prechauffage la met en cache cote Ollama)."""
+    date_locale = datetime.datetime.now().astimezone().date().isoformat()
+    return f"Date locale actuelle : {date_locale}.\n\n{SYSTEME_COURANT}"
+
+
+def _prechauffer(fournisseur):
+    """Au demarrage, en tache de fond : charge le modele et la voix pour que la
+    premiere question ne paie pas les chargements (jusqu'a une minute a froid)."""
+    try:
+        fournisseur.prechauffer(_systeme_du_jour())
+    except Exception as e:
+        LOG.warning("prechauffage du modele impossible : %s", e)
+    try:
+        from core.tts import tts
+        debut = time.monotonic()
+        tts().synthetiser("Bonjour.")          # charge la voix, rien n'est joue
+        LOG.info("voix prechauffee en %.1fs", time.monotonic() - debut)
+    except Exception as e:
+        LOG.warning("prechauffage de la voix impossible : %s", e)
+
+
 def repondre(historique, silencieux=False):
     """Interroge le LLM actif et boucle sur les appels d'outils jusqu'a la reponse.
 
@@ -772,8 +800,7 @@ def repondre(historique, silencieux=False):
                      if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
     from core.routage_intentions import modules_pour_phrase
     modules_outils = set() if document_joint else modules_pour_phrase(question)
-    date_locale = datetime.datetime.now().astimezone().date().isoformat()
-    systeme = f"Date locale actuelle : {date_locale}.\n\n{SYSTEME_COURANT}"
+    systeme = _systeme_du_jour()
     if silencieux:
         systeme += (
             "\n\nRÈGLES PRIORITAIRES DU CHAT ÉCRIT : réponds dans la langue utilisée "
@@ -796,6 +823,11 @@ def repondre(historique, silencieux=False):
             "tôt dans la conversation, réponds à partir de cette pièce jointe et de "
             "son historique, pas d'un fichier homonyme ou récemment ouvert sur le PC."
         )
+    # Reperes humains (heure, duree de l'echange, retour apres une pause), en FIN de
+    # consigne : le debut, identique d'un tour a l'autre, reste en cache.
+    duree_session, absence = _SESSION.tour(time.time())
+    systeme += "\n\n" + personnalite.contexte_du_moment(
+        datetime.datetime.now(), duree_session, absence)
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
@@ -827,21 +859,46 @@ def repondre(historique, silencieux=False):
         if time.monotonic() - debut_tour > timeout_tour:
             LOG.warning("tour LLM interrompu après %.1fs", time.monotonic() - debut_tour)
             return arreter_tour("J'arrête cette demande : elle prend trop de temps.")
+        # Parole en flux : Jarvis parle des la premiere phrase du modele.
+        flux = None
+        if (not silencieux and not _parole_coupee()
+                and config.reglage("assistant.parole_en_flux", True)):
+            flux = _parole_en_flux(
+                appels_outils, lambda: fil_accuse.join() if fil_accuse else None)
         try:
             debut_llm = time.monotonic()
-            reponse = fournisseur.repondre(
-                systeme, historique,
-                registre.schemas_api(
-                    local_seulement=(fournisseur.nom == "Ollama"),
-                    modules=modules_outils))
+            schemas = registre.schemas_api(
+                local_seulement=(fournisseur.nom == "Ollama"), modules=modules_outils)
+            if flux is not None:
+                reponse = fournisseur.repondre_flux(systeme, historique, schemas, flux)
+            else:
+                reponse = fournisseur.repondre(systeme, historique, schemas)
             LOG.info("latence LLM %s %.3fs (tour=%s, outils=%s)",
                      fournisseur.nom, time.monotonic() - debut_llm,
                      numero_tour + 1,
                      "tous" if modules_outils is None else len(modules_outils))
         except Exception as e:
+            if flux is not None:
+                flux.terminer(prononcer_reste=False)
             print(f"  [{fournisseur.nom}] erreur : {e}")
             LOG.exception("appel LLM en echec")
             return arreter_tour("Je n'arrive pas a joindre le modele pour le moment.")
+
+        if flux is not None and reponse.stop_reason == "tool_use":
+            # Le modele a parle avant d'appeler un outil (« je regarde ») : la
+            # phrase finit de se dire pendant que l'outil tourne, et elle tient
+            # lieu d'accuse de reception.
+            flux.clore()
+            if flux.a_parle:
+                accuse_donne = True
+                accuse_precedent = fil_accuse
+                fil_flux = threading.Thread(target=flux.attendre, daemon=True)
+                fil_flux.start()
+                fil_accuse = fil_flux
+                if accuse_precedent:
+                    accuse_precedent.join()
+            else:
+                flux.attendre()
 
         if reponse.stop_reason == "tool_use":
             _hud("etat", "reflexion")
@@ -908,7 +965,21 @@ def repondre(historique, silencieux=False):
         texte = honnetete.verifier(texte, appels_outils)
         historique.append({"role": "assistant", "content": texte})
         _hud("etat", "parole")
-        if texte and not _INTERRUPTION.is_set() and not silencieux:
+        if flux is not None:
+            # Le modele a fini : le texte s'affiche pendant que Jarvis le dit encore.
+            flux.clore()
+            if flux.a_parle and not flux.suspect:
+                _afficher_reponse_tot(texte)
+            flux.attendre()
+            if flux.premier_son is not None:
+                LOG.info("latence premier son %.3fs (tour=%s, depuis le debut du tour %.3fs)",
+                         flux.premier_son, numero_tour + 1,
+                         debut_llm - debut_tour + flux.premier_son)
+        # En flux, la reponse est deja dite. Reste a la dire si rien n'est parti a
+        # la voix (texte vide remplace, synthese coupee), ou a dire l'aveu si une
+        # phrase pretendait une action sans outil (retenue avant d'etre dite).
+        deja_dit = flux is not None and flux.a_parle and not flux.suspect
+        if texte and not deja_dit and not _INTERRUPTION.is_set() and not silencieux:
             dire(texte)
         return texte
 
@@ -1159,6 +1230,7 @@ def repondre_en_ecoutant(historique, flux, reveil, whisper, silencieux=False):
     # couper lui-meme, meme s'il dit « stop » dans sa phrase.
     detecteur = _detecteur()
     pic_indice = float(config.reglage("interruption.pic_indice", 25.0))
+    pic_question = float(config.reglage("interruption.pic_question", 12.0))
     numero = None          # phrase de Jarvis suivie par le detecteur
 
     # Repli voix Windows (SAPI, aucune reference audio) : ancien critere de niveau.
@@ -1242,13 +1314,23 @@ def repondre_en_ecoutant(historique, flux, reveil, whisper, silencieux=False):
             if extrait is None:
                 continue
             try:
-                categorie, dit = transcrire_arret(whisper, extrait, detecteur.pic, pic_indice)
+                categorie, dit = transcrire_interruption(
+                    whisper, extrait, detecteur.pic, " ".join(_LECTURE["textes"]),
+                    pic_invite=pic_indice, pic_question=pic_question)
             except Exception as e:
                 LOG.warning("interruption : transcription impossible (%s)", e)
                 categorie, dit = None, ""
             if debug:
                 print(f"  [interruption] entendu par-dessus Jarvis : {dit!r} "
                       f"(force x{detecteur.pic:.0f}) -> {categorie or 'on continue'}")
+            if categorie == "question":
+                # Vraie prise de parole : Jarvis se tait et ecoute la suite ; le debut
+                # deja capte est garde pour que la question ne soit pas tronquee.
+                couper_parole()
+                interrompu, relancer = True, True
+                _DEBUT_QUESTION[0] = extrait
+                print(f"  [micro] Je t'ecoute (tu as pris la parole) : {dit}")
+                break
             if categorie:
                 couper_parole()
                 interrompu = True
@@ -1335,7 +1417,7 @@ def _tronquer(historique):
 def traiter(audio, whisper, historique, flux, reveil):
     """Transcrit, repond, parle. Renvoie True si on doit enchainer (relance)."""
     debut_stt = time.monotonic()
-    segments, _ = whisper.transcribe(audio, language="fr", beam_size=5)
+    segments, _ = whisper.transcribe(audio, language="fr", beam_size=BEAM_WHISPER)
     question = nettoyer(" ".join(s.text for s in segments).strip())
     LOG.info("latence STT %.3fs", time.monotonic() - debut_stt)
 
@@ -1382,7 +1464,7 @@ def traiter(audio, whisper, historique, flux, reveil):
             _hud("etat", "parole")
             dire(texte)
 
-    _hud("dire_jarvis", texte)
+    _dire_jarvis_hud(texte)
     _afficher_overlay(texte)
     _hud_status()
     print(f"  Jarvis : {texte}\n")
@@ -1649,6 +1731,8 @@ def main():
         print(f"Memoire : {len(faits)} information(s).")
     _refaire_systeme(faits)
     historique = []
+    if config.reglage("assistant.prechauffer", True) and _fournisseur.disponible():
+        threading.Thread(target=_prechauffer, args=(_fournisseur,), daemon=True).start()
 
     if serveur_sans_peripheriques:
         print("Mode serveur sans périphériques : le poste principal porte le micro, "
@@ -1834,6 +1918,10 @@ def main():
                                      daemon=True).start()
                 bip()
 
+            if _DEBUT_QUESTION[0] is not None:
+                tampon.clear()
+                tampon.append(_DEBUT_QUESTION[0])   # debut dit par-dessus Jarvis
+                _DEBUT_QUESTION[0] = None
             audio = capturer(flux, tampon)
             if audio is None:
                 print("  (rien entendu)\n")

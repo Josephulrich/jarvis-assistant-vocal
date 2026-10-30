@@ -70,7 +70,9 @@ class PrononciationTest(unittest.TestCase):
     def test_la_voix_du_pc_et_des_satellites_passe_par_prononcer(self):
         from pathlib import Path
         racine = Path(__file__).resolve().parents[1]
-        self.assertIn("texte = prononcer(texte)", (racine / "jarvis.py").read_text(encoding="utf-8"))
+        source = (racine / "jarvis.py").read_text(encoding="utf-8")
+        self.assertIn("synthetiser(prononcer(texte))", source)
+        self.assertIn("_dire_sapi(prononcer(texte))", source)
         self.assertIn("synthetiser(prononcer(texte))",
                       (racine / "core" / "satellite.py").read_text(encoding="utf-8"))
 

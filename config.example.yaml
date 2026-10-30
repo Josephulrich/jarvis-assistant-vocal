@@ -33,7 +33,9 @@ astra_pc:                      # operateur Windows local, declenche a la voix
   timeout: 90                 # secondes ; Echap arrete immediatement
 
 ollama:                        # mode local : modele de langage local (http://localhost:11434)
-  hote: "http://localhost:11434"
+  hote: "http://127.0.0.1:11434"   # « localhost » est converti : sous Windows il coute ~2 s par requete
+  garder_charge: "30m"         # modele garde en VRAM apres usage ("-1" = toujours) : evite
+                               # 30 s+ de rechargement depuis le disque apres une pause
   modele: "qwen3.5:4b"         # famille qwen3.5 (teste, bon en function calling + vision).
                                # ~6-8 Go VRAM: 4b ; plus de VRAM: 9b/27b ; peu: 2b.
                                # Voir ollama.com/library ; "python scripts/doctor.py" conseille selon ta VRAM.
@@ -100,6 +102,7 @@ audio:
 
 whisper:
   modele: "medium"
+  beam: 1                      # 1 = rapide (phrases parlees) ; 5 = un peu plus precis, 2-3x plus lent
 
 stt:                            # moteur de reconnaissance vocale (voir core/transcription.py)
   moteur: "auto"                # auto : Whisper local, sinon OpenAI | local : jamais de cloud | openai : toujours OpenAI
@@ -111,6 +114,8 @@ interruption:                  # couper Jarvis a la voix ("stop", "attends", "ta
   # Whisper ecoute ce qui reste. Voir docs/interruption.md.
   rapport_voix: 6.0            # ta voix = residu > 6x son niveau habituel (baisse si ca ne coupe pas, monte si faux departs)
   pic_indice: 25.0             # au-dela, Whisper est aide par la liste des mots d'arret (monte si fausses coupures)
+  pic_question: 12.0           # couper Jarvis par une vraie question (« et pour les volcans ? ») ; monte si
+                               # Jarvis se coupe tout seul, 999 pour n'accepter que les mots d'arret
   debug: false                 # true = affiche retard enceinte->micro, detections et ce que Whisper entend
   # Repli voix Windows (SAPI, sans reference audio) : ancien critere de niveau.
   facteur: 1.8                 # tu dois parler ~1.8x plus fort que l'echo de Jarvis
@@ -124,6 +129,8 @@ modules:
   actifs: []                   # ex. [contenu, admin]
 
 assistant:
+  parole_en_flux: true         # parle des la 1re phrase du modele (false = attend la reponse entiere)
+  prechauffer: true            # charge modele + voix au demarrage (1re question sans attente)
   duree_suite: 10              # secondes d'ecoute apres une reponse
   arbitrage_micro: true        # plusieurs micros entendent Hey Jarvis : seul le meilleur score repond
   arbitrage_fenetre: 0.18      # secondes laissees aux micros pour comparer leur detection

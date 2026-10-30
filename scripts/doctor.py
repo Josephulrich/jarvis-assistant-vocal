@@ -135,7 +135,8 @@ def v_llm():
     titre("Modele de langage (LLM)")
     mode = reglage("mode", "cloud")
     if mode == "local":
-        hote = reglage("ollama.hote", "http://localhost:11434")
+        from core.config import OLLAMA_DEFAUT, adresse_locale
+        hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
         modele = reglage("ollama.modele", "qwen3.5:4b")
         try:
             import requests

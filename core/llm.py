@@ -3,7 +3,7 @@
 Trois implementations, choisies par config.yaml :
   - OpenAIProvider : Responses API (cloud recommande, GPT-6 Astra disponible).
   - ClaudeProvider : API Anthropic (repli compatible pour les anciennes configs).
-  - OllamaProvider : Ollama en local (http://localhost:11434), 100% offline.
+  - OllamaProvider : Ollama en local (http://127.0.0.1:11434), 100% offline.
 
 Les deux exposent la meme methode `repondre(systeme, historique, outils)` et
 renvoient un objet a la forme d'une reponse Anthropic (.stop_reason + .content,
@@ -26,7 +26,7 @@ try:
 except Exception:
     pass
 
-from core.config import reglage
+from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 from core import cloud
 
 LOG = logging.getLogger("jarvis")
@@ -59,6 +59,18 @@ class ProviderLLM:
 
     def repondre(self, systeme, historique, outils):
         raise NotImplementedError
+
+    def prechauffer(self, systeme=""):
+        """Prepare le modele avant la premiere question (rien a faire en cloud)."""
+
+    def repondre_flux(self, systeme, historique, outils, sur_texte):
+        """Comme repondre(), en passant le texte a sur_texte(fragment) au fil de
+        l'eau. Repli par defaut : reponse complete, puis son texte d'un bloc."""
+        rep = self.repondre(systeme, historique, outils)
+        for bloc in getattr(rep, "content", None) or []:
+            if getattr(bloc, "type", None) == "text" and bloc.text:
+                sur_texte(bloc.text)
+        return rep
 
 
 # --------------------------------------------------------------- OpenAI (cloud)
@@ -142,7 +154,7 @@ class OpenAIProvider(ProviderLLM):
                     }]})
         return items
 
-    def repondre(self, systeme, historique, outils):
+    def _requete(self, systeme, historique, outils):
         kwargs = {
             "model": self.modele,
             "instructions": systeme,
@@ -157,9 +169,33 @@ class OpenAIProvider(ProviderLLM):
         raisonnement = cloud._raisonnement(self.modele, self.qualite)
         if raisonnement:
             kwargs["reasoning"] = raisonnement
-        rep = self.client.responses.create(**kwargs)
-        cloud.enregistrer_usage(rep, "OpenAI (Jarvis)", self.modele)
+        return kwargs
 
+    def repondre(self, systeme, historique, outils):
+        rep = self.client.responses.create(**self._requete(systeme, historique, outils))
+        cloud.enregistrer_usage(rep, "OpenAI (Jarvis)", self.modele)
+        return self._convertir(rep)
+
+    def repondre_flux(self, systeme, historique, outils, sur_texte):
+        final = None
+        evenements = self.client.responses.create(
+            stream=True, **self._requete(systeme, historique, outils))
+        for ev in evenements:
+            genre = getattr(ev, "type", "")
+            if genre == "response.output_text.delta":
+                sur_texte(getattr(ev, "delta", "") or "")
+            elif genre == "response.completed":
+                final = getattr(ev, "response", None)
+            elif genre in ("response.failed", "error"):
+                raise RuntimeError(f"OpenAI stream : {genre}")
+        if final is None:
+            raise RuntimeError("OpenAI stream termine sans reponse finale")
+        cloud.enregistrer_usage(final, "OpenAI (Jarvis)", self.modele)
+        return self._convertir(final)
+
+    @staticmethod
+    def _convertir(rep):
+        """Reponse Responses API -> Reponse a la forme Anthropic."""
         blocs = []
         texte = (getattr(rep, "output_text", "") or "").strip()
         if texte:
@@ -197,8 +233,7 @@ class ClaudeProvider(ProviderLLM):
     def disponible(self):
         return self.client is not None
 
-    def repondre(self, systeme, historique, outils):
-        # La reponse native Anthropic a deja la bonne forme (.stop_reason/.content).
+    def _requete(self, systeme, historique, outils):
         kwargs = {
             "model": self.modele,
             "max_tokens": 1024,
@@ -208,7 +243,21 @@ class ClaudeProvider(ProviderLLM):
         }
         if outils:
             kwargs["tools"] = outils
-        rep = self.client.messages.create(**kwargs)
+        return kwargs
+
+    def repondre(self, systeme, historique, outils):
+        # La reponse native Anthropic a deja la bonne forme (.stop_reason/.content).
+        rep = self.client.messages.create(**self._requete(systeme, historique, outils))
+        return self._comptabiliser(rep)
+
+    def repondre_flux(self, systeme, historique, outils, sur_texte):
+        with self.client.messages.stream(**self._requete(systeme, historique, outils)) as flux:
+            for fragment in flux.text_stream:
+                sur_texte(fragment)
+            rep = flux.get_final_message()
+        return self._comptabiliser(rep)
+
+    def _comptabiliser(self, rep):
         # Comptabilite (N9) : tokens + cout estime, par jour, cote Jarvis.
         try:
             u = getattr(rep, "usage", None)
@@ -240,12 +289,17 @@ class FreeLLMPoolProvider(ProviderLLM):
     def disponible(self):
         return bool(self.cle)
 
-    def repondre(self, systeme, historique, outils):
+    def _openai(self):
         from openai import OpenAI
-        client = OpenAI(base_url=self.url, api_key=self.cle or "dummy")
         p = OpenAIProvider(modele=self.modele)
-        p.client = client
-        return p.repondre(systeme, historique, outils)
+        p.client = OpenAI(base_url=self.url, api_key=self.cle or "dummy")
+        return p
+
+    def repondre(self, systeme, historique, outils):
+        return self._openai().repondre(systeme, historique, outils)
+
+    def repondre_flux(self, systeme, historique, outils, sur_texte):
+        return self._openai().repondre_flux(systeme, historique, outils, sur_texte)
 
 
 def fournisseur_cloud():
@@ -277,7 +331,7 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
     # 1. Tentative locale si un modèle de vision Ollama est configuré
     modele_vision_local = reglage("ollama.modele_vision", "")
     if modele_vision_local:
-        hote = reglage("ollama.hote", "http://localhost:11434").rstrip("/")
+        hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
         try:
             import requests
             corps = {
@@ -475,8 +529,26 @@ class OllamaProvider(ProviderLLM):
     nom = "Ollama"
 
     def __init__(self):
-        self.hote = reglage("ollama.hote", "http://localhost:11434").rstrip("/")
+        self.hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
         self.modele = reglage("ollama.modele", "qwen3.5:4b")
+        # Ollama decharge un modele inactif apres 5 min : la question suivante paie
+        # alors le rechargement depuis le disque (30 s et plus). On le garde charge.
+        self.garder_charge = str(reglage("ollama.garder_charge", "30m") or "30m")
+
+    def prechauffer(self, systeme=""):
+        """Charge le modele sur le GPU et met le prompt systeme en cache, pour que
+        la premiere vraie question ne paie ni le chargement ni la lecture du prompt."""
+        import requests
+        messages = ([{"role": "system", "content": systeme}] if systeme else []) + [
+            {"role": "user", "content": "Bonjour."}]
+        debut = time.monotonic()
+        r = requests.post(f"{self.hote}/api/chat", timeout=180, json={
+            "model": self.modele, "messages": messages, "stream": False,
+            "think": bool(reglage("ollama.think", False)),
+            "keep_alive": self.garder_charge,
+            "options": {"temperature": 0.3, "num_predict": 1}})
+        r.raise_for_status()
+        LOG.info("ollama: modele %s prechauffe en %.1fs", self.modele, time.monotonic() - debut)
 
     def disponible(self):
         try:
@@ -537,12 +609,65 @@ class OllamaProvider(ProviderLLM):
         corps = {
             "model": self.modele, "messages": messages, "tools": tools,
             "stream": False, "think": bool(reglage("ollama.think", False)),
+            "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3}}
         if not tools:
             corps.pop("tools")
         r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
         r.raise_for_status()
         return r.json()
+
+    def _chat_flux(self, messages, tools, sur_texte):
+        """_chat en streaming (NDJSON) : renvoie la meme forme qu'un appel complet."""
+        import requests
+        corps = {
+            "model": self.modele, "messages": messages, "tools": tools,
+            "stream": True, "think": bool(reglage("ollama.think", False)),
+            "keep_alive": self.garder_charge,
+            "options": {"temperature": 0.3}}
+        if not tools:
+            corps.pop("tools")
+        texte, appels = [], []
+        with requests.post(f"{self.hote}/api/chat", timeout=120, json=corps,
+                           stream=True) as r:
+            r.raise_for_status()
+            for ligne in r.iter_lines():
+                if not ligne:
+                    continue
+                morceau = json.loads(ligne)
+                if morceau.get("error"):
+                    raise RuntimeError(f"Ollama : {morceau['error']}")
+                msg = morceau.get("message") or {}
+                if msg.get("content"):
+                    texte.append(msg["content"])
+                    sur_texte(msg["content"])
+                appels.extend(msg.get("tool_calls") or [])
+                if morceau.get("done"):
+                    break
+        return {"message": {"content": "".join(texte), "tool_calls": appels}}
+
+    def repondre_flux(self, systeme, historique, outils, sur_texte):
+        messages = self._traduire(systeme, historique)
+        seuil = int(reglage("routage.seuil_contexte_lourd", 12000))
+        taille = sum(len(m.get("content", "")) for m in messages
+                     if isinstance(m.get("content", ""), str))
+        if taille > seuil:
+            # Contexte lourd : demande de bascule cloud, gere par le chemin complet.
+            return super().repondre_flux(systeme, historique, outils, sur_texte)
+        emis = []
+
+        def relais(fragment):
+            emis.append(fragment)
+            sur_texte(fragment)
+
+        try:
+            return self._parser(self._chat_flux(messages, self._outils(outils), relais))
+        except Exception as e:
+            if emis:
+                LOG.warning("ollama: flux interrompu apres %d fragments (%s)", len(emis), e)
+                return Reponse("end", [Bloc("text", text="".join(emis))])
+            LOG.warning("ollama: flux en echec (%s), repli sur l'appel complet", e)
+            return super().repondre_flux(systeme, historique, outils, sur_texte)
 
     def _parser(self, rep):
         msg = rep.get("message", {}) or {}

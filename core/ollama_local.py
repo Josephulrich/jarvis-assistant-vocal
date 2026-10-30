@@ -6,14 +6,14 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from core.config import reglage
+from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 
 
 def discuter(systeme: str, utilisateur: str, *, modele: str = "",
              format_json: bool | dict = False, timeout: int = 120,
              contexte: int | None = None) -> str:
     """Interroge Ollama sur localhost et renvoie seulement son texte."""
-    hote = str(reglage("ollama.hote", "http://localhost:11434") or "").strip()
+    hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
     url = urlsplit(hote)
     if (url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"}
             or url.username or url.password or url.query or url.fragment):

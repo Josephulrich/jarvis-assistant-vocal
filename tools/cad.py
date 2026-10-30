@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from core.config import reglage
+from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 from core.registre import outil
 from core.util import sans_accents
 
@@ -317,7 +317,7 @@ def _modele_local(assemblage=False):
 
 
 def _hote_ollama():
-    return str(reglage("ollama.hote", "http://localhost:11434") or "").rstrip("/")
+    return adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
 
 
 def liberer_vram(garder):

@@ -141,13 +141,60 @@ class TranscrireArretTest(unittest.TestCase):
         self.assertIsNone(I.transcrire_arret(w, np.zeros(8000, np.float32), pic=100)[0])
 
 
+class PriseDeParoleTest(unittest.TestCase):
+    """Couper Jarvis par une vraie question, jamais par un reste de sa propre voix."""
+
+    extrait = np.zeros(8000, np.float32)
+
+    def whisper(self, reponses):
+        # Preuve forte : un second essai avec l'indice « Stop » suit ; meme texte entendu.
+        return TranscrireArretTest.whisper(self, reponses + reponses[-1:])
+
+    def test_vraie_question_coupe_et_ecoute(self):
+        w, _ = self.whisper([("Attends, et pour les volcans ?", 0.05)])
+        self.assertEqual(
+            I.transcrire_interruption(w, self.extrait, pic=40,
+                                      dit_par_jarvis="Les plaques glissent les unes sur les autres."),
+            ("question", "Attends, et pour les volcans ?"))
+
+    def test_reste_de_la_voix_de_jarvis_ne_coupe_pas(self):
+        w, _ = self.whisper([("les plaques glissent sur les autres", 0.05)])
+        decision, _ = I.transcrire_interruption(
+            w, self.extrait, pic=40,
+            dit_par_jarvis="Les plaques glissent les unes sur les autres.")
+        self.assertIsNone(decision)
+
+    def test_preuve_acoustique_faible_ne_coupe_pas(self):
+        w, _ = self.whisper([("Et pour les volcans ?", 0.05)])
+        self.assertIsNone(I.transcrire_interruption(w, self.extrait, pic=8)[0])
+
+    def test_un_seul_mot_ne_suffit_pas(self):
+        w, _ = self.whisper([("Volcans.", 0.05)])
+        self.assertIsNone(I.transcrire_interruption(w, self.extrait, pic=40)[0])
+
+    def test_silence_probable_ne_coupe_pas(self):
+        w, _ = self.whisper([("Et pour les volcans ?", 0.8)])
+        self.assertIsNone(I.transcrire_interruption(w, self.extrait, pic=40)[0])
+
+    def test_mot_d_arret_reste_prioritaire(self):
+        w, _ = self.whisper([("Stop.", 0.05)])
+        self.assertEqual(I.transcrire_interruption(w, self.extrait, pic=40)[0], "relance")
+
+    def test_est_prise_de_parole(self):
+        self.assertTrue(I.est_prise_de_parole("Et la Lune, elle bouge ?"))
+        self.assertFalse(I.est_prise_de_parole("euh ok merci"))
+        self.assertFalse(I.est_prise_de_parole("montagnes volcans", "Des montagnes et des volcans."))
+
+
 class BrancheDansJarvisTest(unittest.TestCase):
     def test_jarvis_utilise_l_annuleur_et_la_reference_jouee(self):
         # jarvis.py est trop lourd a importer (micro, Whisper) : controle statique.
         source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         self.assertIn("_LECTURE.update(audio=audio, taux=frequence, t0=time.monotonic()", source)
         self.assertIn("detecteur.bloc(bloc, fin_bloc)", source)
-        self.assertIn("transcrire_arret(whisper, extrait, detecteur.pic, pic_indice)", source)
+        self.assertIn("transcrire_interruption(", source)
+        self.assertIn('" ".join(_LECTURE["textes"])', source)   # anti-echo : ce que Jarvis dit
+        self.assertIn("tampon.append(_DEBUT_QUESTION[0])", source)
         self.assertNotIn('"minute"', source)       # « il y a une minute » coupait Jarvis
 
 

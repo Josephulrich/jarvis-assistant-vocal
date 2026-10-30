@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from core.config import FICHIER as CONFIG_FICHIER, definir, reglage
+from core.config import FICHIER as CONFIG_FICHIER, OLLAMA_DEFAUT, adresse_locale, definir, reglage
 
 LOG = logging.getLogger("jarvis.panneau")
 _RACINE = Path(__file__).resolve().parent.parent
@@ -121,7 +121,7 @@ def _materiel():
 # ==================================================================== ollama
 
 def _ollama_hote():
-    return reglage("ollama.hote", "http://localhost:11434").rstrip("/")
+    return adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
 
 
 def _ollama_joignable():

@@ -61,27 +61,33 @@ def phrase_attente(mode):
     return random.choice(ATTENTE[mode])   # varie -> moins d'effet robot
 ```
 
-## 3. TTS en streaming phrase par phrase 🟡 (le plus gros gain perçu)
+## 3. Parole en flux de bout en bout ✅ (le plus gros gain perçu)
 
-Ne pas attendre la réponse complète du LLM : **commencer à parler dès la première
-phrase**. L'infrastructure existe déjà dans le projet — il reste à la brancher sur le
-flux (streaming) du LLM au lieu d'attendre la réponse entière.
+Jarvis **commence à parler dès la première phrase** du modèle, sans attendre la
+réponse complète. Les trois fournisseurs streament (`repondre_flux` dans
+`core/llm.py` : OpenAI, Claude, Ollama) ; un fournisseur sans streaming retombe sur
+la réponse complète.
 
 ```python
-# jarvis.py — dire_en_flux() découpe un générateur de fragments et parle au fil de l'eau
-def dire_en_flux(morceaux):
-    tampon = ""
-    for fragment in morceaux:              # <- fragments du LLM en streaming
-        tampon += fragment
-        while (trouve := FIN_PHRASE.match(tampon)):   # dès qu'une phrase est complète
-            phrase = trouve.group(1)
-            tampon = tampon[len(phrase):]
-            fil.put(phrase)                # -> jouée immédiatement, sans attendre la suite
+# jarvis.py — repondre() : le texte du modèle part à la voix au fil de l'eau
+flux = _parole_en_flux(appels_outils, attendre_accuse)     # core/parole_flux.py
+reponse = fournisseur.repondre_flux(systeme, historique, schemas, flux)
 ```
 
-**À faire (🗺️)** : dans `repondre`, remplacer le `dire(texte)` final (qui attend toute
-la réponse) par un appel streaming — `provider.repondre_flux(...)` → `dire_en_flux(...)`.
-Gain typique : le 1er mot sort ~1 s plus tôt sur une réponse de 3 phrases.
+`core/parole_flux.py` découpe le flux en phrases et tient **deux fils** : l'un
+synthétise la phrase suivante pendant que l'autre joue la courante (pas de blanc entre
+les phrases). Les garde-fous de la réponse finale s'appliquent **phrase par phrase,
+avant de parler** :
+
+- la première phrase perd ses amorces artificielles (« Un instant… ») ;
+- si aucun outil n'a tourné et qu'une phrase prétend une action (« c'est fait »),
+  Jarvis se tait avant de la dire et prononce l'aveu de `core/honnetete.py`.
+
+Si le modèle parle avant d'appeler un outil (« je regarde ça »), la phrase finit de se
+dire **pendant** que l'outil tourne et remplace l'accusé de réception.
+
+Réglage : `assistant.parole_en_flux` (vrai par défaut). Mesure dans `logs/jarvis.log` :
+`latence premier son`.
 
 ## 4. Combler les trous longs 🗺️
 
@@ -122,13 +128,13 @@ reponse   = provider.repondre(...);  LOG.info("latence LLM %.2fs", time.time()-t
 ```
 
 Cible : `TTS 1er son` < **1,5 s**. Si c'est le LLM qui domine → réponses plus courtes
-ou modèle plus rapide (Haiku, ou `qwen3.5:4b` en local). Si c'est le TTS → streaming
-(section 3). Si c'est le STT → `faster-whisper` sur GPU, `beam_size=1`.
+ou modèle plus rapide (Haiku, ou `qwen3.5:4b` en local). Si c'est le TTS → voix plus
+rapide (ElevenLabs Flash, Piper). Si c'est le STT → `faster-whisper` sur GPU, `beam_size=1`.
 
 ## Récapitulatif des priorités
 
 1. **Accusé immédiat** (✅) — supprime le silence, l'effet le plus fort.
-2. **Streaming TTS** (🟡→🗺️) — le plus gros gain de latence perçue, infra prête.
+2. **Parole en flux** (✅) — le plus gros gain de latence perçue.
 3. **Réponses courtes** (✅) — gratuit, aide partout.
 4. **Varier l'attente** (🟡) + **combler les trous** (🗺️) — le vernis anti-robot.
 5. **Mesurer** (✅) — pour viser le 1,5 s et savoir quoi optimiser.

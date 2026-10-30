@@ -62,7 +62,50 @@ class NormaliserTest(unittest.TestCase):
         self.assertEqual(personnalite.normaliser("redeviens normal"), "neutre")
 
 
+class CaractereTest(unittest.TestCase):
+    def test_jarvis_est_la_personnalite_par_defaut(self):
+        self.assertEqual(personnalite.DEFAUT, "jarvis_sarcastique")
+
+    def test_le_caractere_bannit_les_tournures_robotiques(self):
+        texte = personnalite.PRESETS["jarvis_sarcastique"]
+        for tournure in ("en tant qu'IA", "n'hesitez pas"):
+            self.assertIn(tournure, texte)
+        self.assertIn("INTERDIT", texte)
+
+
+class ContexteDuMomentTest(unittest.TestCase):
+    def test_session_et_retour_apres_une_pause(self):
+        s = personnalite.Session(pause=20 * 60)
+        self.assertEqual(s.tour(1000.0), (0.0, None))
+        self.assertEqual(s.tour(1600.0), (600.0, None))          # on se parlait deja
+        duree, absence = s.tour(1600.0 + 3 * 3600)                # retour 3 h plus tard
+        self.assertEqual((duree, absence), (0.0, 3 * 3600))
+
+    def test_contexte_humain_sans_reciter(self):
+        import datetime as dt
+        nuit = personnalite.contexte_du_moment(dt.datetime(2026, 10, 30, 4, 15))
+        self.assertIn("vendredi 30 octobre, 4 h 15 (nuit)", nuit)
+        self.assertIn("Il est tard", nuit)
+        self.assertIn("ne les recite jamais", nuit)
+        jour = personnalite.contexte_du_moment(dt.datetime(2026, 10, 30, 10, 0), 45 * 60)
+        self.assertNotIn("Il est tard", jour)
+        self.assertIn("depuis 45 min", jour)
+        retour = personnalite.contexte_du_moment(dt.datetime(2026, 10, 30, 10, 0), 0, 2 * 3600 + 300)
+        self.assertIn("revient apres 2 h 05", retour)
+
+    def test_moments(self):
+        attendus = {7: "matin", 13: "midi", 15: "apres-midi", 20: "soir", 23: "nuit", 2: "nuit"}
+        for heure, moment in attendus.items():
+            self.assertEqual(personnalite.moment_de_la_journee(heure), moment)
+
+
 class BrancheDansJarvisTest(unittest.TestCase):
+    def test_contexte_ajoute_en_fin_de_consigne(self):
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
+        self.assertIn("personnalite.contexte_du_moment(", source)
+        self.assertLess(source.index("systeme = _systeme_du_jour()"),
+                        source.index("personnalite.contexte_du_moment("))
+
     def test_jarvis_transmet_le_prenom_configure(self):
         # jarvis.py est trop lourd a importer (micro, Whisper) : controle statique.
         source = (ROOT / "jarvis.py").read_text(encoding="utf-8")

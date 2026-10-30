@@ -3,9 +3,21 @@
 Aucune cle en dur dans le code : tout passe par reglage("section.cle").
 Le fichier config.yaml n'est pas versionne (voir .gitignore).
 """
+import re
 from pathlib import Path
 
 import yaml
+
+OLLAMA_DEFAUT = "http://127.0.0.1:11434"
+
+
+def adresse_locale(url):
+    """Remplace « localhost » par 127.0.0.1 dans une URL de service local.
+
+    Sous Windows, « localhost » est d'abord tente en IPv6 (::1) ; un service qui
+    n'ecoute qu'en IPv4 (Ollama) n'est joint qu'apres ~2 s, a CHAQUE requete."""
+    url = str(url or "").strip().rstrip("/")
+    return re.sub(r"(?i)(://)localhost(?=[:/]|$)", r"\g<1>127.0.0.1", url)
 
 _CONFIG = None
 FICHIER = Path(__file__).resolve().parent.parent / "config.yaml"

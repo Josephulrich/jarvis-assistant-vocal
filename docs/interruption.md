@@ -5,6 +5,8 @@ tout de suite et t'écoute, sans mot d'activation, pour que tu rediriges la conv
 « Laisse tomber », « c'est bon » ou « ok merci » le font taire sans relancer l'écoute.
 Dire « Hey Jarvis » par-dessus fonctionne toujours aussi.
 
+Tu peux aussi **lui couper la parole avec une vraie question**, comme à quelqu'un : « attends, et pour les volcans ? ». Il se tait, écoute la fin de ta phrase (le début déjà entendu est conservé) et répond à la nouvelle question.
+
 ## Comment ça marche
 
 Le micro entend aussi l'enceinte. Mais Jarvis sait exactement ce qu'il joue : c'est la
@@ -20,6 +22,8 @@ référence d'un **annuleur d'écho**, comme en visioconférence (`core/interrup
 4. **Whisper** transcrit ce résidu, sans la voix de Jarvis. La lecture est stricte : la
    phrase doit être courte et ne contenir que des mots d'arrêt. Si Jarvis dit lui-même
    « il y a un panneau stop », rien ne se coupe.
+
+Pour une vraie question, trois preuves sont exigées, pour que Jarvis ne se coupe jamais sur un reste de sa propre voix : une preuve acoustique forte (`pic_question`), au moins deux vrais mots, et des mots qui ne viennent **pas** de la phrase qu'il est en train de dire.
 
 Si la voix Windows (SAPI) est utilisée, aucune référence audio n'est disponible : l'ancien
 critère de niveau sert alors de repli.
@@ -39,11 +43,14 @@ critère de niveau sert alors de repli.
 Recommence avec « attends », puis « tais-toi », puis laisse-le finir une phrase
 contenant « stop » pour vérifier qu'il ne se coupe pas lui-même.
 
+Enfin, pendant une réponse longue, pose une autre question par-dessus (« et la Lune, elle bouge ? ») : la console affiche `[micro] Je t'ecoute (tu as pris la parole)` et Jarvis répond à la nouvelle question.
+
 ## Réglages (`interruption` dans `config.yaml`)
 
 | Clé | Défaut | Effet |
 |---|---|---|
 | `rapport_voix` | 6.0 | Baisse-le si ta voix n'est pas détectée ; monte-le en cas de détections parasites. |
+| `pic_question` | 12.0 | Force minimale pour accepter une vraie question par-dessus Jarvis ; monte-le s'il se coupe tout seul, `999` pour n'accepter que les mots d'arrêt. |
 | `pic_indice` | 25.0 | Seuil au-delà duquel Whisper reçoit la liste des mots d'arrêt ; monte-le en cas de fausses coupures. |
 | `debug` | false | Affiche le retard mesuré, les détections et ce que Whisper entend. |
 

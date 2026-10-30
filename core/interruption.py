@@ -271,20 +271,73 @@ INVITE = "Stop. Attends. Tais-toi."
 PIC_INVITE = 25.0
 
 
+def _ecouter(whisper, extrait, invite):
+    """Transcrit un residu capture. Renvoie (texte, probabilite de silence)."""
+    audio = np.concatenate([np.zeros(4000, np.float32), extrait, np.zeros(4000, np.float32)])
+    segments, _ = whisper.transcribe(audio, language="fr", beam_size=5, initial_prompt=invite,
+                                     condition_on_previous_text=False, vad_filter=False)
+    segments = list(segments)
+    texte = " ".join(s.text for s in segments).strip()
+    return texte, max((s.no_speech_prob for s in segments), default=1.0)
+
+
+SILENCE_MAX = 0.35
+
+
 def transcrire_arret(whisper, extrait, pic, pic_invite=PIC_INVITE):
     """Transcrit le residu capture et decide. Renvoie (ordre, texte) ; ordre None = on
     laisse Jarvis parler. 1) sans indice ; 2) avec indice si pic >= pic_invite."""
-    audio = np.concatenate([np.zeros(4000, np.float32), extrait, np.zeros(4000, np.float32)])
-
-    def ecouter(invite):
-        segments, _ = whisper.transcribe(audio, language="fr", beam_size=5, initial_prompt=invite,
-                                         condition_on_previous_text=False, vad_filter=False)
-        segments = list(segments)
-        texte = " ".join(s.text for s in segments).strip()
-        silence = max((s.no_speech_prob for s in segments), default=1.0)
-        return (ordre_arret(texte) if silence < 0.35 else None), texte
-
-    ordre, texte = ecouter(None)
+    texte, silence = _ecouter(whisper, extrait, None)
+    ordre = ordre_arret(texte) if silence < SILENCE_MAX else None
     if ordre is None and pic >= pic_invite:
-        ordre, texte = ecouter(INVITE)
+        texte, silence = _ecouter(whisper, extrait, INVITE)
+        ordre = ordre_arret(texte) if silence < SILENCE_MAX else None
     return ordre, texte
+
+
+# ------------------------------------------------------------ prise de parole
+#
+# Couper Jarvis par une vraie question (« attends, et pour les volcans ? ») et pas
+# seulement par un mot d'arret. Le risque : un reste de SA propre voix, mal annule,
+# transcrit comme une phrase -> il se couperait lui-meme. Trois preuves exigees :
+#   1. preuve acoustique forte (residu tres au-dessus de l'echo habituel) ;
+#   2. au moins deux vrais mots (hors remplissage) ;
+#   3. ces mots ne viennent PAS de ce que Jarvis est en train de dire.
+PIC_QUESTION = 12.0
+_RECOUVREMENT_MAX = 0.5
+
+
+def _mots(texte):
+    from core.util import sans_accents
+    plat = sans_accents(str(texte or "").lower())
+    return ["".join(c for c in m if c.isalnum()) for m in plat.split()]
+
+
+def est_prise_de_parole(texte, dit_par_jarvis=""):
+    """Vrai si `texte` ressemble a une phrase de l'utilisateur, pas a un echo de Jarvis."""
+    mots = [m for m in _mots(texte) if len(m) >= 3 and m not in _REMPLISSAGE]
+    if len(mots) < 2:
+        return False
+    echo = set(_mots(dit_par_jarvis))
+    commun = sum(1 for m in mots if m in echo)
+    return commun / len(mots) < _RECOUVREMENT_MAX
+
+
+def transcrire_interruption(whisper, extrait, pic, dit_par_jarvis="",
+                            pic_invite=PIC_INVITE, pic_question=PIC_QUESTION):
+    """Comme transcrire_arret, avec un troisieme cas. Renvoie (decision, texte) :
+    « relance » / « fin » (mot d'arret), « question » (vraie prise de parole :
+    Jarvis se tait et ecoute la suite) ou None (on laisse Jarvis parler)."""
+    texte, silence = _ecouter(whisper, extrait, None)
+    if silence < SILENCE_MAX:
+        ordre = ordre_arret(texte)
+        if ordre:
+            return ordre, texte
+        if pic >= pic_question and est_prise_de_parole(texte, dit_par_jarvis):
+            return "question", texte
+    if pic >= pic_invite:
+        texte_indice, silence = _ecouter(whisper, extrait, INVITE)
+        ordre = ordre_arret(texte_indice) if silence < SILENCE_MAX else None
+        if ordre:
+            return ordre, texte_indice
+    return None, texte
