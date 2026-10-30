@@ -329,7 +329,11 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
     )
 
     # 1. Tentative locale si un modèle de vision Ollama est configuré
-    modele_vision_local = reglage("ollama.modele_vision", "")
+    # Sans modele de vision dedie, le modele local principal (qwen3.5 voit les images) ;
+    # s'il ne sait pas, Ollama refuse et on passe a l'etape suivante.
+    from core.routage import mode_actuel
+    modele_vision_local = (reglage("ollama.modele_vision", "")
+                           or (reglage("ollama.modele", "") if mode_actuel() == "local" else ""))
     if modele_vision_local:
         hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
         try:
@@ -341,6 +345,10 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
                     {"role": "user", "content": question, "images": [image_b64]}
                 ],
                 "stream": False,
+                # Sans think=false, qwen3.5 « reflechit » longuement : plus d'une minute
+                # au lieu de ~3 s pour decrire une image.
+                "think": bool(reglage("ollama.think", False)),
+                "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
                 "options": {"temperature": 0.2}
             }
             r = requests.post(f"{hote}/api/chat", json=corps, timeout=60)
@@ -352,9 +360,9 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
             LOG.warning("Échec vision locale (%s) : %s", modele_vision_local, e)
 
     # 2. Modèle local sans vision -> demande de confirmation cloud
-    if not demander_confirmation_cloud("analyse visuelle de l'écran"):
-        return ("Je reste en local, mais mon modèle local actuel ne dispose pas "
-                "de vision pour analyser l'écran.")
+    if not demander_confirmation_cloud("analyse d'une image"):
+        return ("Je reste en local, et mon modèle local n'a pas pu analyser l'image : "
+                "rien n'a été envoyé au cloud.")
 
     # 3. Basculement vers FreeLLMPool / OpenAI
     cle = reglage("freellmpool.cle", reglage("openai.cle", ""))
@@ -392,7 +400,7 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
     except Exception as e:
         LOG.exception("Échec repli cloud vision : %s", e)
 
-    return "Impossible d'analyser l'écran : aucun fournisseur cloud avec vision n'est disponible."
+    return "Impossible d'analyser l'image : aucun fournisseur cloud avec vision n'est disponible."
 
 
 # --------------------------------------------------------------- Confirmation Cloud

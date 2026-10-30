@@ -122,6 +122,19 @@ interruption:                  # couper Jarvis a la voix ("stop", "attends", "ta
   seuil: 0.025                 # niveau minimum absolu de ta voix
   blocs: 5                     # blocs de 80 ms de parole continue avant de verifier (5 = 0,4 s)
 
+camera:
+  # « Regarde ce que je tiens » : une photo a la demande, jamais enregistree (docs/camera.md).
+  device: 0                    # index de la webcam (par defaut : celle des gestes)
+
+atelier:
+  # Code ecrit par Jarvis execute dans un conteneur isole (docs/atelier.md).
+  # Construire l'image une fois : docker build -t jarvis-atelier docker/atelier
+  image: "jarvis-atelier"
+  delai: 60                    # secondes max par execution
+  memoire: "1g"
+  cpus: 2
+  ouvrir_graphiques: true      # ouvre le graphique produit dans la visionneuse
+
 memoire:
   # Conversations gardees EN LOCAL (donnees/episodes.jsonl, jamais versionne) pour
   # « tu te souviens de... ». Effacement complet a la voix (« oublie nos conversations »).

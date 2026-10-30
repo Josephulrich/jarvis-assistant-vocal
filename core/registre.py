@@ -240,7 +240,7 @@ def exposes_mcp():
     from core.modules import actif
     return [o for o in _REGISTRE.values()
             if o.mcp_expose and not o.confirmation and o.nom not in _N3
-            and actif(o.module)]
+            and o.nom not in JAMAIS_A_DISTANCE and actif(o.module)]
 
 
 # ---------------------------------------------------- niveaux de permission (N8)
@@ -264,6 +264,11 @@ _N3 = frozenset({
     # Suppressions importantes et definitives de la memoire.
     "projet_supprimer", "oublier_conversations",
 })
+
+
+# Capteurs prives : jamais depuis un acces distant (iPhone, satellite, MCP), meme
+# si une configuration les y ouvre par erreur. Voir CLAUDE.md (camera, micro).
+JAMAIS_A_DISTANCE = frozenset({"regarder_camera"})
 
 
 def niveau(nom):

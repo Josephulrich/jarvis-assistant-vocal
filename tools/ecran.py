@@ -125,20 +125,21 @@ def analyser_ecran(question: str) -> str:
     from core import cloud
     from core.routage import mode_actuel
 
-    if mode_actuel() == "local":
-        return ("La vision d'écran locale n'est pas encore branchée. "
-                "Repasse en mode hybride pour cette lecture.")
     capture = capture_screen(cible="fenetre_active")
     if not isinstance(capture, dict) or not capture.get("image"):
         return f"Je ne peux pas voir l'écran : {capture}"
-    if not cloud.disponible():
-        return "Aucun fournisseur cloud avec vision n'est configuré."
     systeme = (
         "Tu aides l'utilisateur à comprendre une capture de sa fenêtre active. "
         "Réponds en français, brièvement et précisément. Décris seulement ce qui "
         "est utile à sa question. Ne prétends effectuer aucune action. Si une "
         "information sensible apparaît, ne la recopie pas intégralement."
     )
+    if mode_actuel() == "local":
+        # Modele de vision local (qwen3.5 voit les images) ; le cloud seulement avec accord.
+        from core.llm import analyser_vision
+        return analyser_vision(question, capture["image"]["data"], systeme)
+    if not cloud.disponible():
+        return "Aucun fournisseur cloud avec vision n'est configuré."
     try:
         return cloud.repondre_vision(
             systeme, question, capture["image"]["data"], qualite=False)

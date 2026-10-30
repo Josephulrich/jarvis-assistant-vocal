@@ -61,6 +61,7 @@ dependencies = [
     "pypdfium2>=5.14.0",
     "schemdraw>=0.23",
     "pint>=0.26.2",
+    "opencv-python-headless>=4.10 ; platform_machine != 'ARM64' or sys_platform != 'win32'",
 ]
 
 [project.scripts]

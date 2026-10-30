@@ -62,7 +62,7 @@ def _outils_distants(local_seulement=False):
     ok = []
     for s in registre.schemas_api(local_seulement=local_seulement):
         o = registre.get(s["name"])
-        if o is None or registre.est_n3(s["name"]):
+        if o is None or registre.est_n3(s["name"]) or s["name"] in registre.JAMAIS_A_DISTANCE:
             continue
         if s["name"] in domo or (o.mcp_expose and not o.confirmation):
             ok.append(s)
@@ -108,7 +108,7 @@ def traiter_commande(phrase):
             domo_distante = set(reglage("pont_iphone.domotique_distante", []) or [])
             if outil is None:
                 res = f"Outil inconnu : {b.name}"
-            elif registre.est_n3(b.name):
+            elif registre.est_n3(b.name) or b.name in registre.JAMAIS_A_DISTANCE:
                 res = "Action critique : a faire a la voix a la maison (refusee a distance)."
             elif b.name in domo_distante:
                 try:

@@ -410,6 +410,10 @@ def _adresse_a_alexa(phrase):
 # Prendre la souris et le clavier du PC depuis une autre piece : personne n'est
 # devant l'ecran pour surveiller ou appuyer sur Echap. Refuse depuis un satellite.
 _INTERDITS_SATELLITE = frozenset({"controle_pc_astra"})
+# La webcam du PC ne s'allume jamais depuis une autre piece.
+_CAMERA_SATELLITE = frozenset({"regarder_camera"})
+_MESSAGE_CAMERA_SATELLITE = ("La caméra du PC ne s'utilise que devant l'ordinateur, "
+                             "pas depuis ce micro.")
 _MESSAGE_ASTRA_SATELLITE = ("Astra ne prend le contrôle du PC que si tu le demandes "
                             "devant l'ordinateur.")
 
@@ -423,6 +427,8 @@ def _refus_satellite(session, nom):
     from core import registre
     if nom in _INTERDITS_SATELLITE:
         return _MESSAGE_ASTRA_SATELLITE
+    if nom in _CAMERA_SATELLITE:
+        return _MESSAGE_CAMERA_SATELLITE
     if registre.est_n3(nom) and not getattr(session, "actions_critiques", False):
         return _MESSAGE_N3_REFUSE
     return None
@@ -431,6 +437,8 @@ def _refus_satellite(session, nom):
 def _executer_outil(nom, args):
     if nom in _INTERDITS_SATELLITE:
         return _MESSAGE_ASTRA_SATELLITE
+    if nom in _CAMERA_SATELLITE:
+        return _MESSAGE_CAMERA_SATELLITE
     """Exécute un outil après application de la politique de confirmation."""
     from core import registre
     outil = registre.get(nom)

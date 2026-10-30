@@ -45,10 +45,11 @@ def _annonce(args: dict) -> str:
 
 @outil(
     nom="executer_script_python",
-    description="Écrit et exécute un script Python pour accomplir une tâche d'automatisation, un calcul, "
-                "un traitement de données ou une action non prise en charge par les outils existants. "
-                "Le script est sauvegardé dans donnees/scripts/ et exécuté avec l'interpréteur Python du projet. "
-                "Utilise cet outil plutôt que de prétendre faire une tâche complexe impossible sans outil.",
+    description="Écrit et exécute un script Python DIRECTEMENT SUR LE PC, pour une automatisation "
+                "qui doit agir sur la machine (fichiers, dossiers, applications) et qu'aucun autre "
+                "outil ne couvre. Demande toujours confirmation. Pour un calcul, une simulation, "
+                "des données ou un graphique, utilise plutôt atelier_python (isolé, sans risque). "
+                "Le script est sauvegardé dans donnees/scripts/.",
     parametres={
         "type": "object",
         "properties": {
