@@ -540,10 +540,21 @@ def demander_confirmation_cloud(raison: str = "") -> bool:
 
 class OllamaProvider(ProviderLLM):
     nom = "Ollama"
+    secours = None                       # modele local de repli quand le cerveau est cloud
+    _cloud_en_pause_jusqu = 0.0
 
     def __init__(self):
         self.hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
         self.modele = reglage("ollama.modele", "qwen3.5:4b")
+        # Grand modele Ollama Cloud (gratuit, compte Ollama connecte) : la conversation y
+        # gagne en comprehension. S'il ne repond pas (reseau, quota), le modele local
+        # reprend la main pendant 10 minutes, sans que l'utilisateur ait rien a faire.
+        if reglage("ollama.cerveau_cloud", False):
+            self.secours = self.modele
+            self.modele = str(reglage("ollama.modele_cloud", "gpt-oss:120b-cloud"))
+        else:
+            self.secours = None
+        self._cloud_en_pause_jusqu = 0.0
         # Ollama decharge un modele inactif apres 5 min : la question suivante paie
         # alors le rechargement depuis le disque (30 s et plus). On le garde charge.
         self.garder_charge = str(reglage("ollama.garder_charge", "30m") or "30m")
@@ -612,7 +623,28 @@ class OllamaProvider(ProviderLLM):
             "parameters": o.get("input_schema", {"type": "object", "properties": {}})}}
             for o in outils]
 
+    def _modele_actif(self):
+        if self.secours and time.monotonic() < self._cloud_en_pause_jusqu:
+            return self.secours
+        return self.modele
+
+    def _repli(self, erreur):
+        """Le grand modele cloud a echoue : bascule sur le local pour 10 min. Vrai si repli."""
+        if not self.secours or self._modele_actif() == self.secours:
+            return False
+        LOG.warning("ollama: %s indisponible (%s), repli sur %s", self.modele, erreur, self.secours)
+        self._cloud_en_pause_jusqu = time.monotonic() + 600
+        return True
+
     def _chat(self, messages, tools, nudge=None):
+        try:
+            return self._chat_modele(messages, tools, nudge)
+        except Exception as e:
+            if self._repli(e):
+                return self._chat_modele(messages, tools, nudge)
+            raise
+
+    def _chat_modele(self, messages, tools, nudge=None):
         import requests
         if nudge:
             messages = messages + [{"role": "user", "content": nudge}]
@@ -620,7 +652,7 @@ class OllamaProvider(ProviderLLM):
         # modele est tres lent et rend parfois ses appels d'outils en texte au lieu
         # de les executer. Un modele sans thinking ignore ce parametre.
         corps = {
-            "model": self.modele, "messages": messages, "tools": tools,
+            "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": False, "think": bool(reglage("ollama.think", False)),
             "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3}}
@@ -628,13 +660,24 @@ class OllamaProvider(ProviderLLM):
             corps.pop("tools")
         r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
         r.raise_for_status()
-        return r.json()
+        donnees = r.json()
+        if donnees.get("error"):
+            raise RuntimeError(f"Ollama : {donnees['error']}")
+        return donnees
 
     def _chat_flux(self, messages, tools, sur_texte):
         """_chat en streaming (NDJSON) : renvoie la meme forme qu'un appel complet."""
+        try:
+            return self._chat_flux_modele(messages, tools, sur_texte)
+        except Exception as e:
+            if self._repli(e):
+                return self._chat_flux_modele(messages, tools, sur_texte)
+            raise
+
+    def _chat_flux_modele(self, messages, tools, sur_texte):
         import requests
         corps = {
-            "model": self.modele, "messages": messages, "tools": tools,
+            "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": True, "think": bool(reglage("ollama.think", False)),
             "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3}}

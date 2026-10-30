@@ -474,8 +474,87 @@ def resume_composants(composants):
     return ", ".join(morceaux)
 
 
+# ------------------------------------------------------------------ KiCad (voie principale)
+#
+# Le schema est concu dans KiCad, le logiciel d'electronique de reference, par l'agent
+# ingenieur (grand modele + serveur MCP KiCad) : vrais symboles de la bibliotheque KiCad,
+# placement et routage automatiques, verification electrique (ERC) par KiCad lui-meme,
+# fichier .kicad_sch ouvrable et transformable en PCB. L'ancienne voie (le modele ecrit
+# un dessin) ne sert plus que de secours si KiCad ou le grand modele manquent.
+
+METHODE_KICAD = """Tu concois un schema electronique dans KiCad avec les outils fournis.
+1. Appelle design_guide une fois pour connaitre le format exact d'une conception, et
+   list_templates : si un modele correspond (ex. 555 astable), pars de lui (apply_template).
+2. Pour chaque circuit integre ou composant non trivial (NE555, LM317, AOP, MCU...), trouve
+   son symbole (find_part, check_component_existence) puis lis ses broches avec symbol_pins :
+   n'invente JAMAIS un nom de symbole ni de broche.
+3. Calcule les valeurs avant de dessiner (frequence d'un 555 : f = 1,44 / ((R1 + 2 R2) C) ;
+   courant de LED : R = (Vcc - Vled) / I) et choisis des valeurs normalisees E12/E24.
+4. Appelle compile_schematic avec la conception complete (composants, valeurs, nets,
+   alimentations et masse).
+5. Appelle validate_design : corrige chaque erreur ERC reelle et recompile.
+6. Appelle export_schematic_image au format SVG.
+7. Compte rendu : composants et valeurs cles, hypotheses, et les chemins du .kicad_sch et du .svg."""
+
+
+def _kicad_possible():
+    try:
+        from core import agent_ingenieur, mcp_client
+        return mcp_client.configure("kicad") and agent_ingenieur.disponible()
+    except Exception:
+        return False
+
+
+def _svg_produit(journal):
+    """Chemin du SVG exporte par KiCad, lu dans les resultats des outils."""
+    for _nom, _arguments, resultat in reversed(journal):
+        for trouve in re.findall(r"[A-Za-z]:[\\/][^\s\"'<>|*?]+?\.svg|/[^\s\"'<>|*?]+?\.svg", resultat):
+            chemin = Path(trouve)
+            if chemin.is_file():
+                return chemin
+    return None
+
+
+def _produire_kicad(demande, description):
+    """Conception par KiCad. Renvoie la phrase pour Jarvis, ou None pour passer au secours."""
+    from core import agent_ingenieur, mcp_client
+    _maj(statut="generation", description=description, message="Conception dans KiCad...",
+         debut=time.time(), tentative=0, tentatives=0)
+    if _par_hud():
+        ouvrir_vue()
+
+    def notifier(etape, outil):
+        _maj(tentative=etape, message=f"KiCad : {outil.replace('_', ' ')} (etape {etape})")
+
+    try:
+        resultat = agent_ingenieur.resoudre(demande, mcp_client.serveur("kicad"),
+                                            methode=METHODE_KICAD, notifier=notifier)
+    except Exception as e:
+        LOG.warning("schema: voie KiCad indisponible (%s)", e)
+        return None
+    svg = _svg_produit(resultat["journal"])
+    if svg is None:
+        LOG.info("schema: KiCad n'a pas produit de SVG (%s), voie de secours", resultat["texte"][:160])
+        return None
+    sortie = dossier_sortie()
+    sortie.mkdir(parents=True, exist_ok=True)
+    cible = sortie / f"{_nom_fichier(description)}.svg"
+    shutil.copyfile(svg, cible)
+    _SCRIPT.update(code="", description=description)
+    _maj(statut="pret", fichier=cible.name, composants={}, t_pret=time.time(),
+         message=f"Concu dans KiCad : {svg.with_suffix('.kicad_sch').name}")
+    LOG.info("schema: KiCad -> %s", cible)
+    _afficher(cible)
+    compte_rendu = re.sub(r"[*_`#]+", "", resultat["texte"]).strip()
+    return ("Schema concu dans KiCad, verifie et affiche. " + compte_rendu)[:900]
+
+
 def _produire(demande, description, modification=False):
     """Genere (ou modifie), enregistre et affiche. Renvoie la phrase pour Jarvis."""
+    if not modification and _kicad_possible():
+        phrase = _produire_kicad(demande, description)
+        if phrase:
+            return phrase
     par_hud = _par_hud()
     _maj(statut="generation", description=description, message="Ecriture du schema SchemDraw...",
          debut=time.time(), tentative=0, tentatives=_tentatives())
