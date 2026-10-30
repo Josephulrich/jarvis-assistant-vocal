@@ -355,6 +355,7 @@ def boucle_generation(demande, notifier=None):
     travail = dossier_sortie() / ".travail" / uuid.uuid4().hex[:12]
     historique = [{"role": "user", "content": demande}]
     code, erreur, precedente = "", "", ""
+    meilleur = None                      # (nb de defauts, code, svg, infos) : jamais d'impasse
     total = _tentatives()
     for essai in range(1, total + 1):
         if notifier:
@@ -365,9 +366,16 @@ def boucle_generation(demande, notifier=None):
             LOG.exception("schema: appel du modele")
             return False, code, travail, f"Le modele de langage ne repond pas ({e})."
         ok, resultat = executer(code, travail)
-        if ok:
+        defauts = (resultat.get("defauts") or []) if ok else []
+        if ok and not defauts:
             LOG.info("schema: genere (essai %s/%s)", essai, total)
             return True, code, travail, resultat
+        if ok:
+            # dessine mais imparfait : on le garde s'il est le meilleur, et on tente mieux
+            svg = (Path(travail) / "schema.svg").read_bytes()
+            if meilleur is None or len(defauts) < meilleur[0]:
+                meilleur = (len(defauts), code, svg, resultat)
+            resultat = "Schema lisible mais a ameliorer : " + " ".join(defauts)
         erreur = resultat
         LOG.info("schema: essai %s/%s en echec : %s", essai, total, (erreur.splitlines() or [""])[0])
         derniere = (erreur.splitlines() or [""])[0]
@@ -383,6 +391,12 @@ def boucle_generation(demande, notifier=None):
             {"role": "user", "content": consigne +
              "\nRenvoie le script complet corrige, uniquement le bloc ```python```."},
         ]
+    if meilleur is not None:
+        _n, code, svg, infos = meilleur
+        (Path(travail) / "schema.svg").write_bytes(svg)
+        infos = dict(infos, avertissement=" ".join(infos.get("defauts") or [])[:300])
+        LOG.info("schema: meilleure version livree (%s defaut(s) de trace)", _n)
+        return True, code, travail, infos
     return False, code, travail, erreur
 
 
@@ -505,7 +519,11 @@ def _produire(demande, description, modification=False):
     liste = resume_composants(composants)
     debut = "Schema modifie" if modification else "Le schema est pret"
     ou = "Il est affiche et" if affiche else "Je n'ai pas pu l'afficher, mais il est"
-    return (f"{debut} : {liste}. {ou} enregistre dans {relatif.parent}. "
+    reserve = ""
+    if resultat.get("avertissement"):
+        reserve = (" Le trace n'est pas parfait (quelques fils se croisent) : dis « nettoie le "
+                   "trace » ou precise une modification et je l'ameliore.")
+    return (f"{debut} : {liste}. {ou} enregistre dans {relatif.parent}.{reserve} "
             "Tu peux me demander une modification.")
 
 
@@ -543,7 +561,28 @@ def dessiner_schema(description: str = "", **autres) -> str:
     if _occupe():
         return "Je suis deja en train de dessiner un schema, attends qu'il soit pret."
     demande = f"Dessine le schema electronique de : {description}"
-    return _produire(demande, description)
+    # Valeurs calculees exactement quand c'est possible : le modele dessine, il ne
+    # calcule pas (il se trompait sur les ponts diviseurs).
+    calcul = _valeurs_calculees(description)
+    if calcul:
+        demande += ("\n\nValeurs CALCULEES EXACTEMENT, a reporter telles quelles (ne les recalcule "
+                    "pas) ; etiquette chaque resistance avec sa valeur et chaque sortie avec sa "
+                    "tension obtenue, au bon noeud :\n" + calcul)
+    phrase = _produire(demande, description)
+    if calcul and phrase.startswith("Le schema est pret"):
+        phrase += " Valeurs calculees : " + calcul.replace("\n", " ; ") + "."
+    return phrase
+
+
+def _valeurs_calculees(description):
+    from core import calcul
+    pont = calcul.pont_dans_phrase(description)
+    if not pont:
+        return ""
+    try:
+        return calcul.texte_pont_diviseur(calcul.pont_diviseur(*pont))
+    except calcul.ErreurCalcul:
+        return ""
 
 
 @outil(

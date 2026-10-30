@@ -148,6 +148,19 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
     except Exception:
         LOG.exception("routage Astra explicite")
 
+    # « recommence », « refais-le », « reessaie » : la derniere tache de travail, jamais
+    # la touche Lecture/Pause. Sans tache ni musique en cours, le modele decide (il a
+    # la tache en contexte), aucune regle a mots-cles ne s'en saisit.
+    try:
+        from core import tache
+        refaire = tache.reprise(phrase)
+        if refaire:
+            return Decision("outil", refaire[0], refaire[1])
+        if tache.est_reprise(phrase) and (tache.derniere() or not _lecture_en_cours()):
+            return None
+    except Exception:
+        LOG.exception("routage reprise de tache")
+
     if est_demande_vision_ecran(phrase):
         return Decision("vision", tache=phrase)
 
@@ -160,6 +173,7 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
         for module, fonction in (
             ("tools.identite", "router_identite"),     # « qui t'a cree ? » : jamais le LLM
             ("tools.diagnostic", "router_diagnostic"),  # « etat des systemes ? » : instantane
+            ("tools.lecteur", "router_playlist_locale"),  # « joue ma playlist Travail » (locale)
             ("tools.spotify", "router_creation_playlist"),  # « crée une playlist » : avant le LLM
             ("tools.schema_electronique", "router_schema"),   # avant images et CAO (« dessine... »)
             ("tools.mail", "router_mail"),
@@ -198,6 +212,15 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
     return None
 
 
+def _lecture_en_cours():
+    """Le lecteur de Jarvis joue (ou est en pause) : « reprends » vise alors la musique."""
+    try:
+        from tools import lecteur
+        return lecteur.etat() is not None
+    except Exception:
+        return False
+
+
 _REFERENCES_ECRAN = (
     "ecran", "affiche", "cette erreur", "ce message", "cette fenetre",
     "cette page", "ce texte", "ce qui est ouvert", "ce que tu vois",
@@ -205,7 +228,13 @@ _REFERENCES_ECRAN = (
 _INTENTIONS_VISION = (
     "lis", "lire", "regarde", "voir", "decris", "decrire", "explique",
     "expliquer", "traduis", "traduire", "c est quoi", "qu est ce que",
-    "que vois tu", "qu est ce qui",
+    "que vois tu", "qu est ce qui", "qu est ce qu il y a", "il y a quoi", "y a quoi",
+    "tu vois quoi", "analyse", "resume",
+)
+# Questions courtes sur « ici », posees devant le PC : elles visent l'ecran.
+_QUESTIONS_ICI = (
+    "qu est ce qu il y a ici", "qu est ce que c est ici", "c est quoi ici", "il y a quoi ici",
+    "y a quoi ici", "tu vois quoi", "qu est ce que tu vois", "que vois tu", "dis moi ce que tu vois",
 )
 _ACTIONS_ECRAN = (
     "clique", "double clique", "tape ", "saisis", "ouvre", "ferme", "deplace",
@@ -220,6 +249,10 @@ def est_demande_vision_ecran(phrase: str) -> bool:
     ).split())
     if any(action in p for action in _ACTIONS_ECRAN):
         return False
+    if any(m in p for m in ("webcam", "camera", "je tiens", "dans ma main")):
+        return False                     # la camera a son propre outil
+    if any(p == q or p.startswith(q + " ") for q in _QUESTIONS_ICI) and len(p.split()) <= 9:
+        return True
     return (any(ref in p for ref in _REFERENCES_ECRAN)
             and any(intent in p for intent in _INTENTIONS_VISION))
 
@@ -323,7 +356,7 @@ _DOMAINES = (
       "on a parle", "on en a parle", "nos conversations"), {"souvenirs", "projets", "memoire"}),
     ((" calcul", "combien fait", "combien font", "convertis", "conversion", " racine ",
       "pourcentage", " volt", " amper", " watt", " ohm", " kw", " kwh", " newton", " pascal",
-      " joule", " section ", "dimensionn", "chute de tension", "resistance", "puissance",
+      " joule", " section ", "dimensionn", "chute de tension", "resistance", "puissance", "diviseur",
       " couple ", " pression ", " debit ", " vitesse ", " masse ", " densite ",
       " mm ", " cm ", " km h ", " pouce", " degres "), {"calcul"}),
     (("personnalite", "mode neutre", "mode concis", "sarcastique"),

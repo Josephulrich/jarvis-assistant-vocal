@@ -19,6 +19,16 @@ def derniere_capture():
     return _DERNIERE
 
 
+# Derniere capture (JPEG), gardee en memoire pour la fenetre Vision du HUD : jamais
+# ecrite sur le disque, remplacee a chaque capture.
+_DERNIERE_JPEG = None
+
+
+def derniere_capture_jpeg():
+    """Octets JPEG de la derniere capture d'ecran, ou None."""
+    return _DERNIERE_JPEG
+
+
 def _fenetre_active(moniteur_global):
     """Rectangle borné de la fenêtre Windows active, ou None en repli."""
     try:
@@ -110,7 +120,9 @@ def capture_screen(ecran: int = 0, cible: str = "ecran"):
 
         tampon = io.BytesIO()
         image.save(tampon, format="JPEG", quality=80)
-        b64 = base64.b64encode(tampon.getvalue()).decode("ascii")
+        global _DERNIERE_JPEG
+        _DERNIERE_JPEG = tampon.getvalue()          # en memoire seulement (fenetre Vision du HUD)
+        b64 = base64.b64encode(_DERNIERE_JPEG).decode("ascii")
         return {
             "image": {"media_type": "image/jpeg", "data": b64},
             "apercu": f"Capture ecran {ecran or 1} ({image.size[0]}x{image.size[1]}).",

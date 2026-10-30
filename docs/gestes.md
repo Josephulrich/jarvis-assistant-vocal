@@ -193,13 +193,54 @@ actif. `C` permet encore de couper ou réactiver les clics manuellement. Dis
 - **Indicateur** : la LED de la webcam s'allume quand la caméra est active — jamais
   de capture à ton insu.
 
+## Mode doigts du HUD
+
+Le bouton **Doigts** du HUD lance le tracker en mode doigts : chaque bout de doigt
+devient un cercle lumineux sur le HUD (deux mains au plus), et chaque main porte un
+**viseur**, placé entre le pouce et l'index.
+
+- **Viser** : le viseur s'accroche à la touche, au bouton ou au titre le plus proche
+  et le garde tant qu'on reste à quelques pixels de son bord (pas de clignotement
+  entre deux touches). Son disque grossit à mesure que le pouce approche de l'index :
+  on voit venir le clic.
+- **Cliquer** : pincer puis relâcher, comme un appui sur un écran tactile. Au moment
+  du pincement, le viseur revient à sa position d'avant le geste (environ 120 ms) et
+  s'y fige : le clic tombe là où l'on visait, même si pincer a fait bouger la main.
+  Sortir franchement du bouton avant de relâcher annule le clic.
+- **Déplacer une fenêtre** : pincer sur sa barre de titre et bouger la main.
+- **Faire défiler** une liste (titres d'une playlist…) : pincer dans le vide au-dessus
+  et monter ou descendre la main.
+- **Ouvrir le clavier** : pincer sur la zone de texte, ou y garder le viseur 0,6 s.
+
+Stabilité :
+
+- chaque point passe par un **filtre One Euro** (fort à l'arrêt, léger en mouvement :
+  `gestes.doigts_lissage`, `gestes.doigts_reactivite`) ;
+- le pincement se mesure **en 3D, en centimètres** (`gestes.doigts_pincement_cm`,
+  `gestes.doigts_relache_cm`), indépendamment de l'orientation de la main et de sa
+  distance à la caméra, et ne change d'état qu'après deux images concordantes ;
+- chaque main garde sa place d'une image à l'autre (suivi par proximité), pour ne
+  jamais mélanger les deux mains.
+
+La zone centrale de la caméra (hors `gestes.doigts_marge`) couvre tout le HUD, pour
+atteindre les bords sans sortir du cadre.
+
+Sans main devant la caméra, aucun cercle n'est affiché. Si le tracker n'est pas
+installé, le HUD le dit (lance `uv run python scripts/setup_gestes.py`) ; si aucune
+main n'est vue au bout de quelques secondes, il conseille de vérifier qu'aucune autre
+application n'utilise la webcam. Le mode doigts remplace le contrôle par gestes tant
+qu'il est actif : ils partagent la même webcam.
+
 ## 🔒 Vie privée (une caméra chez soi = sujet sérieux)
 
 - **Traitement 100 % local.** Aucune image n'est **stockée**, **loggée** ni
   **transmise**. Seules des **coordonnées de landmarks** existent en mémoire du
   sous-process, et elles ne sont **même pas écrites dans les logs**.
 - Ce qui traverse vers Jarvis : un **label de geste** et, seulement en mode
-  souris, la position normalisée du pointeur. Jamais une image ni les landmarks.
+  souris, la position normalisée du pointeur. En **mode doigts du HUD**, la position
+  normalisée des **5 bouts de doigts** de chaque main, du viseur, la force du pincement
+  (0 à 1) et un booléen « pincé ».
+  Jamais une image ni les 21 landmarks de la main.
 - La caméra n'est **JAMAIS** exposée en **MCP** ni accessible à **Hermes**
   (`controler_gestes` est `mcp_expose=False`).
 - L'endpoint `/api/gestes` est **loopback + token** : un process local malveillant ne

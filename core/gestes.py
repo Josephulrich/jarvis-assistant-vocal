@@ -28,6 +28,7 @@ _RACINE = Path(__file__).resolve().parent.parent
 _TOKEN = None          # jeton courant (None = gestes coupés) ; protège /api/gestes
 _PROC = None           # sous-process tracker
 _MODE_DEMO = False     # tracker visible + actions réelles (pour démonstration locale)
+_MODE_DOIGTS = False   # tracker en mode « doigts » : bouts de doigts pour le HUD, pas de gestes
 _PROC_CALIBRATION = None  # fenêtre de calibration locale, lancée à la voix
 _PROC_REGARD = None    # contrôle local du pointeur par les yeux
 _PROC_CAMERA_APP = None  # application qui fournit éventuellement la caméra virtuelle
@@ -80,6 +81,21 @@ def _python_tracker():
     p = reglage("gestes.python", "") or "gestes/.venv-tracker/Scripts/python.exe"
     p = Path(p)
     return p if p.is_absolute() else (_RACINE / p)
+
+
+# Variables qui designent l'interpreteur de Jarvis (3.13). Heritees par le Python 3.11
+# du tracker, elles lui font charger la bibliotheque standard 3.13 : il plante aussitot
+# (« module '_thread' has no attribute 'start_joinable_thread' »).
+VARIABLES_INTERPRETEUR = ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "PYTHONEXECUTABLE",
+                          "__PYVENV_LAUNCHER__", "PYTHONSTARTUP", "PYTHONUSERBASE")
+
+
+def environnement_isole(**extra):
+    """Environnement d'un sous-process Python du tracker : celui de Jarvis, moins ce qui
+    designe son interpreteur, plus `extra`."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in VARIABLES_INTERPRETEUR}
+    env.update(extra)
+    return env
 
 
 def _trouver_application_camera():
@@ -170,7 +186,7 @@ def _seuils():
     return base
 
 
-def _conf_tracker(token):
+def _conf_tracker(token, mode="gestes"):
     port = int(reglage("serveur.port", 8790))
     return {
         "device": int(reglage("gestes.device", 0)),
@@ -184,6 +200,17 @@ def _conf_tracker(token):
         "url": f"http://127.0.0.1:{port}/api/gestes",
         "token": token,
         "model_path": str(_RACINE / "gestes" / "models" / "hand_landmarker.task"),
+        "mode": mode,
+        # Mode doigts : detection plus tolerante (eclairage, distance) ; un faux positif y
+        # dessine un cercle, mais cliquer exige toujours un pincement franc (hysteresis).
+        **({"confiance_detection": float(reglage("gestes.doigts_confiance", 0.5)),
+            "confiance_suivi": float(reglage("gestes.doigts_confiance", 0.5))} if mode == "doigts" else {}),
+        "doigts_pincement": float(reglage("gestes.doigts_pincement", _seuils().get("souris_pincement_seuil", 0.55))),
+        "doigts_marge": float(reglage("gestes.doigts_marge", 0.10)),
+        "doigts_pincement_cm": float(reglage("gestes.doigts_pincement_cm", 3.0)),
+        "doigts_relache_cm": float(reglage("gestes.doigts_relache_cm", 4.5)),
+        "doigts_lissage": float(reglage("gestes.doigts_lissage", 1.0)),
+        "doigts_reactivite": float(reglage("gestes.doigts_reactivite", 6.0)),
     }
 
 
@@ -216,9 +243,9 @@ def _terminer_processus(proc):
             pass
 
 
-def _demarrer_tracker(demo=False):
+def _demarrer_tracker(demo=False, doigts=False):
     """Lance l'unique tracker, invisible normalement ou visible en mode démo."""
-    global _TOKEN, _PROC, _MODE_DEMO
+    global _TOKEN, _PROC, _MODE_DEMO, _MODE_DOIGTS
     if regard_actif():
         arreter_regard()
     py = _python_tracker()
@@ -234,7 +261,7 @@ def _demarrer_tracker(demo=False):
     except Exception:
         LOG.exception("gestes: démarrage serveur loopback")
     _TOKEN = secrets.token_urlsafe(24)
-    env = dict(os.environ, GESTES_CONF=json.dumps(_conf_tracker(_TOKEN)))
+    env = environnement_isole(GESTES_CONF=json.dumps(_conf_tracker(_TOKEN, "doigts" if doigts else "gestes")))
     commande = [str(py), str(_RACINE / "gestes" / "tracker.py")]
     if demo:
         commande.append("--demo")
@@ -246,7 +273,10 @@ def _demarrer_tracker(demo=False):
         LOG.exception("gestes: démarrage tracker")
         return f"Je n'ai pas pu démarrer les gestes ({e})."
     _MODE_DEMO = bool(demo)
-    LOG.info("gestes: tracker lancé (pid %s, demo=%s)", _PROC.pid, demo)
+    _MODE_DOIGTS = bool(doigts)
+    LOG.info("gestes: tracker lancé (pid %s, demo=%s, doigts=%s)", _PROC.pid, demo, doigts)
+    if doigts:
+        return "Mode doigts activé : la webcam suit tes doigts sur le HUD."
     if demo:
         return ("Mode démo des gestes activé. La caméra et les repères restent "
                 "visibles, et les gestes contrôlent réellement le PC.")
@@ -273,13 +303,23 @@ def demarrer_demo():
     return reponse
 
 
+def demarrer_doigts():
+    """Tracker en mode doigts pour le HUD (remplace un tracker de gestes en cours)."""
+    if actif() and _MODE_DOIGTS:
+        return "Le mode doigts est déjà actif."
+    if actif():
+        arreter()
+    return _demarrer_tracker(doigts=True)
+
+
 def arreter():
-    global _TOKEN, _PROC, _MODE_DEMO
+    global _TOKEN, _PROC, _MODE_DEMO, _MODE_DOIGTS
     _TOKEN = None
     if _PROC is not None:
         _terminer_processus(_PROC)
         _PROC = None
     _MODE_DEMO = False
+    _MODE_DOIGTS = False
     _arreter_application_camera()
     return "Contrôle par gestes coupé. La webcam est éteinte."
 
@@ -307,7 +347,7 @@ def demarrer_regard():
     commande = [str(py), str(script), "--device",
                 str(int(reglage("gestes.device", 0))), "--clics-actifs"]
     try:
-        _PROC_REGARD = subprocess.Popen(commande, cwd=str(_RACINE))
+        _PROC_REGARD = subprocess.Popen(commande, cwd=str(_RACINE), env=environnement_isole())
     except Exception as exc:
         _PROC_REGARD = None
         LOG.exception("gestes: démarrage contrôle du regard")
@@ -365,7 +405,8 @@ def statut():
     return {"actif": bool(vivant or regard), "tracker_vivant": vivant,
             "demo": bool(vivant and _MODE_DEMO),
             "regard": regard, "mode_regard": regard,
-            "mode_visio": bool(vivant and _MODE_DEMO)}
+            "mode_visio": bool(vivant and _MODE_DEMO),
+            "doigts": bool(vivant and _MODE_DOIGTS)}
 
 
 # ---------------------------------------------------------------- dispatch
@@ -447,6 +488,54 @@ def _traiter_pointeur(evenement):
         controler_pointeur_geste(x, y, clic=clic, moniteur=moniteur)
     except Exception:
         LOG.exception("gestes: événement pointeur")
+
+
+def _point_hud(p):
+    """[x, y] dans [0, 1] arrondi, ou None."""
+    if not (isinstance(p, (list, tuple)) and len(p) == 2):
+        return None
+    try:
+        x, y = float(p[0]), float(p[1])
+    except (TypeError, ValueError):
+        return None
+    return [round(x, 4), round(y, 4)] if 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0 else None
+
+
+def valider_mains(mains):
+    """Bouts de doigts recus du tracker -> liste propre, ou None si la forme est fausse.
+    Au plus 2 mains : 5 points dans [0, 1], un viseur, la force du pincement (0 a 1),
+    la place de la main (0 ou 1) et un booleen « pince » ; rien d'autre ne passe."""
+    if not isinstance(mains, list) or len(mains) > 2:
+        return None
+    propres = []
+    for rang, main in enumerate(mains):
+        doigts = main.get("doigts") if isinstance(main, dict) else None
+        if not isinstance(doigts, list) or len(doigts) != 5:
+            return None
+        points = [_point_hud(p) for p in doigts]
+        if None in points:
+            return None
+        visee = _point_hud(main.get("visee", points[1]))
+        force = main.get("force", 0.0)
+        cote = main.get("cote", rang)
+        if (visee is None or isinstance(force, bool) or not isinstance(force, (int, float))
+                or not 0.0 <= force <= 1.0 or cote not in (0, 1) or isinstance(cote, bool)):
+            return None
+        propres.append({"doigts": points, "visee": visee, "force": round(float(force), 3),
+                        "cote": cote, "pince": bool(main.get("pince", False))})
+    return propres
+
+
+def _traiter_mains(mains):
+    """Relaie les bouts de doigts au HUD Stark (jamais enregistres)."""
+    propres = valider_mains(mains)
+    if propres is None:
+        return
+    try:
+        import hud
+        hud.mains(propres)
+    except Exception:
+        LOG.debug("gestes: relais des doigts au HUD impossible", exc_info=True)
 
 
 def _executer(action, spec):
@@ -669,6 +758,9 @@ def monter_routes(app):
         pointeur = data.get("pointeur")
         if isinstance(pointeur, dict):
             _traiter_pointeur(pointeur)
+        mains = data.get("mains")
+        if isinstance(mains, list):
+            _traiter_mains(mains)
         if geste:
             threading.Thread(target=_traiter, args=(geste,), daemon=True).start()
         return {"ok": True}

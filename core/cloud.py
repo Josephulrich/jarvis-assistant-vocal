@@ -88,6 +88,11 @@ def client_anthropic():
     return anthropic.Anthropic(api_key=cle)
 
 
+def cle_presente() -> bool:
+    """Une cle existe pour le fournisseur actif (sans construire de client)."""
+    return bool(str(reglage(f"{fournisseur()}.cle", "") or "").strip())
+
+
 def disponible() -> bool:
     return bool(client_openai() if fournisseur() == "openai" else client_anthropic())
 

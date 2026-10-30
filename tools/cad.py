@@ -131,6 +131,7 @@ _ETAT = {
     "fichiers": [],          # chemins exportes (relatifs au projet)
     "mode": "piece",         # piece (script CadQuery) | assemblage (nomenclature de composants)
     "vue": {"eclate": 0.0, "axe": "tout", "version": 0},   # vue eclatee pilotee a la voix
+    "commande": {"action": "", "version": 0},   # « tourne a gauche », « vue de dessus »...
     "attente_validation": 0.0,   # instant ou Jarvis a demande « tu valides ? » (0 = non)
     "source": "",            # mode import : nom du fichier telecharge affiche
 }
@@ -1260,6 +1261,46 @@ def vue_eclatee(axe: str = "tout", niveau: float = 0.6) -> str:
     return f"Vue eclatee {direction}."
 
 
+ACTIONS_VUE = {
+    "tourner_gauche": "Je tourne la pièce vers la gauche.",
+    "tourner_droite": "Je tourne la pièce vers la droite.",
+    "incliner_haut": "Je l'incline vers le haut.",
+    "incliner_bas": "Je l'incline vers le bas.",
+    "zoom_avant": "Je zoome.",
+    "zoom_arriere": "Je dézoome.",
+    "vue_dessus": "Vue de dessus.",
+    "vue_face": "Vue de face.",
+    "vue_cote": "Vue de côté.",
+    "vue_iso": "Vue isométrique.",
+    "recentrer": "Je recentre la pièce.",
+}
+
+
+@outil(
+    nom="manipuler_vue_cao",
+    description="Fait tourner, incliner, zoomer ou recentrer la piece 3D affichee dans la "
+                "vue CAO : 'tourne a gauche', 'tourne-la a droite', 'montre le dessus', "
+                "'vue de face', 'zoome', 'dezoome', 'recentre'. (Pour eclater : vue_eclatee.)",
+    parametres={
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": sorted(ACTIONS_VUE)},
+        },
+        "required": ["action"],
+    },
+    final=True,
+)
+def manipuler_vue_cao(action: str = "") -> str:
+    if _ETAT["statut"] in ("vide", "generation"):
+        return "Il n'y a pas encore de pièce affichée dans la vue CAO."
+    action = str(action or "").strip().lower()
+    if action not in ACTIONS_VUE:
+        return "Je ne connais pas ce mouvement : tourner, incliner, zoomer, vue de dessus ou de face."
+    with _VERROU:
+        _ETAT["commande"] = {"action": action, "version": _ETAT["commande"]["version"] + 1}
+    return ACTIONS_VUE[action]
+
+
 # ------------------------------------------------------------------ routage direct
 
 _VERBES_CONCEPTION = {
@@ -1306,6 +1347,29 @@ def _extraire_description_conception(phrase: str) -> str:
     texte = texte.strip("'\" \t\r\n")
     return texte or phrase
 
+_MOUVEMENTS_VUE = (
+    (r"\b(?:tourne|pivote|fais tourner)\b.*\bgauche\b", "tourner_gauche"),
+    (r"\b(?:tourne|pivote|fais tourner)\b.*\bdroite\b", "tourner_droite"),
+    (r"\b(?:incline|bascule)\b.*\b(?:haut|arriere)\b", "incliner_haut"),
+    (r"\b(?:incline|bascule)\b.*\b(?:bas|avant)\b", "incliner_bas"),
+    (r"\b(?:vue|montre|regarde)\b.*\b(?:dessus|haut)\b", "vue_dessus"),
+    (r"\b(?:vue|montre|regarde)\b.*\b(?:face|devant)\b", "vue_face"),
+    (r"\b(?:vue|montre|regarde)\b.*\b(?:cote|profil)\b", "vue_cote"),
+    (r"\bvue (?:iso|isometrique|3 4)\b", "vue_iso"),
+    (r"\b(?:dezoome|dezoomer|zoom arriere|recule|eloigne)\b", "zoom_arriere"),
+    (r"\b(?:zoome|zoomer|zoom avant|rapproche|agrandis)\b", "zoom_avant"),
+    (r"\b(?:recentre|recentrer|cadre la piece)\b", "recentrer"),
+)
+
+
+def action_vue(texte):
+    """Mouvement de camera demande dans une phrase normalisee, ou None."""
+    for motif, action in _MOUVEMENTS_VUE:
+        if re.search(motif, texte):
+            return action
+    return None
+
+
 def router_conception(phrase, piece=""):
     """Route sans passer par le modele de conversation (qui tend a « baratiner ») :
     « cree-moi un PCB... » -> concevoir_piece ; « eclate la vue » -> vue_eclatee."""
@@ -1331,6 +1395,9 @@ def router_conception(phrase, piece=""):
             return "vue_eclatee", {"axe": axe, "niveau": 0.6}
         if mots[0] in ("rassemble", "reassemble", "remonte") or "rassemble" in mots:
             return "vue_eclatee", {"axe": "tout", "niveau": 0.0}
+        mouvement = action_vue(texte)
+        if mouvement:
+            return "manipuler_vue_cao", {"action": mouvement}
 
     # 1. Detection prioritaire d'une intention de conception 3D / CAO
     # (avant la bibliotheque pour eviter que 'fais-moi une conception 3D' ne soit confondu avec 'fais voir un fichier')

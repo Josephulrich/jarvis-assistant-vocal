@@ -160,6 +160,32 @@ def _mes_playlists():
     return playlists
 
 
+def pistes_playlist(playlist_id):
+    """Titres d'une playlist du compte (100 au plus) avec leur pochette, pour le HUD."""
+    if not _configure():
+        return {"ok": False, "message": _msg_config()}
+    if not re.fullmatch(r"[A-Za-z0-9]{1,64}", str(playlist_id or "")):
+        return {"ok": False, "message": "Identifiant Spotify invalide."}
+    r = requests.get(f"{_API}/playlists/{playlist_id}/tracks", headers=_h(), params={
+        "limit": 100,
+        "fields": "items(track(uri,name,duration_ms,artists(name),album(images)))",
+    }, timeout=15)
+    r.raise_for_status()
+    pistes = []
+    for item in r.json().get("items") or []:
+        piste = (item or {}).get("track") or {}
+        if not piste.get("uri") or not piste.get("name"):
+            continue
+        images = (piste.get("album") or {}).get("images") or []
+        pistes.append({
+            "uri": piste["uri"], "titre": piste["name"],
+            "artistes": ", ".join(a.get("name", "") for a in piste.get("artists") or [] if a.get("name")),
+            "duree_ms": int(piste.get("duration_ms") or 0),
+            "image": ((images[-2] if len(images) > 1 else images[0]) or {}).get("url", "") if images else "",
+        })
+    return {"ok": True, "pistes": pistes}
+
+
 def _fichier_preferences_hud():
     return _fichier_token().parent / "hud.json"
 
@@ -255,7 +281,9 @@ def commander_hud_spotify(action, playlist_id="", appareil_id="", valeur=None):
                 return {"ok": True, "message": message}
             r = _demarrer_lecture(
                 f"spotify:playlist:{playlist_id}", "playlist",
-                device_id=appareil_id or None)
+                device_id=appareil_id or None,
+                depart=valeur if isinstance(valeur, str) and re.fullmatch(
+                    r"spotify:track:[A-Za-z0-9]{1,64}", valeur) else None)
             if not _requete_reussie(r):
                 return {"ok": False, "message": "Spotify n’a pas pu lancer cette playlist."}
             return {"ok": True, "message": f"Lecture lancée : {selection['name']}."}
@@ -385,9 +413,11 @@ def _chercher_media(recherche, type_media):
     return items[0] if items else None
 
 
-def _demarrer_lecture(uri, type_media, device_id=None):
+def _demarrer_lecture(uri, type_media, device_id=None, depart=None):
     corps = ({"context_uri": uri} if type_media == "playlist"
              else {"uris": [uri]})
+    if depart and type_media == "playlist":
+        corps["offset"] = {"uri": depart}             # commencer a ce titre de la playlist
     params = {"device_id": device_id} if device_id else None
     return requests.put(f"{_API}/me/player/play", headers=_h(),
                         params=params, data=json.dumps(corps), timeout=15)
@@ -914,10 +944,37 @@ def _chercher_morceaux_par_theme(theme: str, nb_max: int = 30) -> list:
     mcp_expose=False,
     affichage="toujours",
 )
+def _creer_playlist_locale(nom, morceaux, description=""):
+    from tools import lecteur
+    nom = " ".join(str(nom or "").split())[:60] or "Ma playlist Jarvis"
+    if isinstance(morceaux, str):
+        morceaux = [m for m in re.split(r"[\n;,]+", morceaux) if m.strip()]
+    titres = [" ".join(str(m).split())[:300] for m in (morceaux or []) if str(m).strip()][:50]
+    if not titres:
+        # un theme (« openings de City Hunter ») devient une recherche YouTube
+        theme = re.sub(r"^playlist (?:creee|cree|créée) par jarvis : ", "", str(description or ""), flags=re.I).strip()
+        titres = [theme or nom]
+    try:
+        playlist = lecteur.creer_playlist(nom)
+    except ValueError as erreur:
+        return f"Je n'ai pas pu créer la playlist : {erreur}"
+    ajoutes = 0
+    for titre in titres:
+        try:
+            lecteur.ajouter_piste(playlist["id"], titre)
+            ajoutes += 1
+        except ValueError:
+            continue
+    return (f"Spotify n'est pas configuré : j'ai créé la playlist locale « {playlist['nom']} » "
+            f"avec {ajoutes} titre{'s' if ajoutes > 1 else ''}. Elle est dans la fenêtre Musique ; "
+            "dis « lis la playlist " + playlist["nom"] + " » pour l'écouter.")
+
+
 def creer_playlist(nom: str, morceaux, description: str = "", lancer: bool = False) -> str:
     """Crée une playlist sur le compte Spotify et ajoute les morceaux recherchés."""
     if not _configure():
-        return _msg_config()
+        # Sans Spotify : playlist locale du lecteur mpv (fenetre Musique du HUD).
+        return _creer_playlist_locale(nom, morceaux, description)
 
     nom = str(nom or "").strip()
     if not nom:

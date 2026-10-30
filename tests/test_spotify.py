@@ -15,9 +15,14 @@ class SpotifyOutilsTests(unittest.TestCase):
         registre.annuler_confirme()
 
     def test_creer_playlist_sans_config(self):
-        with patch("tools.spotify._configure", return_value=False):
+        # Sans Spotify : playlist locale (fichier temporaire, jamais les vraies playlists)
+        import tempfile
+        from pathlib import Path
+        from tools import lecteur
+        with tempfile.TemporaryDirectory() as dossier,                 patch.object(lecteur, "FICHIER_PLAYLISTS", Path(dossier) / "p.json"),                 patch("tools.spotify._configure", return_value=False):
             res = spotify.creer_playlist(nom="Test", morceaux=["Track 1"])
-            self.assertIn("Spotify n'est pas connecté", res)
+            self.assertIn("playlist locale", res)
+            self.assertEqual([t["recherche"] for t in lecteur.playlists_locales()[-1]["pistes"]], ["Track 1"])
 
     def test_creer_playlist_sans_morceaux(self):
         with patch("tools.spotify._configure", return_value=True), \

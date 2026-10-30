@@ -566,7 +566,11 @@ def _definir_reglage(cle, valeur):
         else:
             valeur = str(valeur)
         if cle == "mode":
+            from core import cloud
             from core.routage import definir_mode
+            if str(valeur).lower() in {"hybride", "qualite", "cloud"} and not cloud.disponible():
+                return {"ok": False, "message": "Aucune clé cloud n'est configurée (openai.cle ou "
+                        "anthropic.cle dans config.yaml) : Jarvis reste en local."}
             if not definir_mode(str(valeur), raison="panneau"):
                 return {"ok": False, "message": "Mode invalide."}
             return {"ok": True, "message": f"Mode {valeur} actif immediatement."}

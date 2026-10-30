@@ -103,9 +103,13 @@ def executer(outil_obj, args=None):
                 "(config modules.actifs) : je ne peux pas faire ça.")
     from core.poste_distant import executer_outil_principal
     distant = executer_outil_principal(outil_obj.nom, arguments)
-    if distant is not None:
-        return distant
-    return outil_obj.fonction(**arguments)
+    resultat = distant if distant is not None else outil_obj.fonction(**arguments)
+    try:                                  # tache en cours : « recommence » saura quoi refaire
+        from core import tache
+        tache.memoriser(outil_obj.nom, arguments, resultat)
+    except Exception:
+        pass
+    return resultat
 
 
 def tous():

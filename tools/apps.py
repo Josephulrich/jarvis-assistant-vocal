@@ -128,6 +128,16 @@ def router_ouverture_simple(phrase, piece=""):
     if cible in _CIBLES_GENERIQUES:
         return None
 
+    # « ouvre le son de X », « ouvre l'opening de Y » : c'est un titre a ecouter, pas
+    # une application nommee « son de X ».
+    if not piece:
+        tete = [m for m in mots[:2] if m not in {"le", "la", "les", "l", "un", "une", "du", "des"}]
+        if tete and tete[0] in _MOTS_SON:
+            recherche = cible
+            if tete[0] in {"son", "sons"}:
+                recherche = re.sub(r"^(?:(?:le|la|les|l|un|une|du|des) )?sons? (?:de |d |du |des )?", "", cible)
+            return "lire_musique", {"recherche": recherche or cible}
+
     # Spotify a son propre lanceur : il ouvre l'application puis reprend la
     # lecture sans passer par Astra (et sans risquer un Play/Pause aveugle).
     if cible == "spotify":
@@ -168,6 +178,8 @@ def router_ouverture_simple(phrase, piece=""):
 
 
 _VERBES_LANCEMENT = {"lance", "lances", "lancer", "demarre", "demarres", "demarrer"}
+_MOTS_SON = {"son", "sons", "musique", "chanson", "morceau", "titre", "generique", "opening",
+             "ending", "album", "clip", "ost", "soundtrack"}
 # Noms d'actions : « lance un X » avec ces mots n'est jamais une musique a chercher.
 _JAMAIS_UN_TITRE = {
     "minuteur", "chrono", "chronometre", "alarme", "rappel", "enregistrement", "stream",

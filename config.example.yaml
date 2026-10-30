@@ -444,6 +444,13 @@ gestes:                        # controle par gestes de la main (webcam USB) ; v
   actif: false                 # demarrer au lancement (sinon : "Jarvis, active les gestes")
   device: 0                    # index de la webcam USB (0 = premiere)
   fps: 24                      # ~20-30 suffisent ; CPU-only, ne doit rien voler a Whisper
+  doigts_pincement: 0.55       # mode doigts du HUD, repli 2D : seuil du pincement (plus bas = pincer plus franchement)
+  doigts_pincement_cm: 3.0     # pincement mesure en 3D : pouce et index a moins de 3 cm = pince
+  doigts_relache_cm: 4.5       # ... et relache au-dela de 4,5 cm (hysteresis)
+  doigts_lissage: 1.0          # filtre One Euro : plus bas = viseur plus stable a l'arret
+  doigts_reactivite: 6.0       # plus haut = moins de retard quand la main bouge vite
+  doigts_marge: 0.10           # bord de camera ignore : la zone centrale couvre tout le HUD
+  doigts_confiance: 0.5        # detection des mains en mode doigts (plus bas = plus tolerant)
   largeur: 640
   hauteur: 480
   raccourci: "ctrl+alt+g"      # raccourci clavier pour basculer les gestes ("" = desactive)

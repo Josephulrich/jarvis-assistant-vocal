@@ -8,8 +8,12 @@ from core.confirmation_vocale import OUI, NON, TOUJOURS, interpreter_confirmatio
 class TestConfirmationCloud(unittest.TestCase):
     def setUp(self):
         llm.reinitialiser_session_cloud()
+        # une cle cloud est supposee presente : sans cle, aucune demande n'est faite
+        self._cloud = patch("core.cloud.disponible", return_value=True)
+        self._cloud.start()
 
     def tearDown(self):
+        self._cloud.stop()
         llm.reinitialiser_session_cloud()
 
     def test_interpretation_vocale_specifique(self):

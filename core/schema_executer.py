@@ -326,11 +326,12 @@ def executer(code, sortie, norme="iec"):
         raise ValueError("Ce n'est pas un schema de circuit : dessine les VRAIS composants "
                          "(resistances, transistors, diodes, sources...) relies par des fils, "
                          "pas des blocs ni du texte.")
+    # Les defauts de trace (fils superposes, fil qui traverse un composant) ne jettent
+    # plus le schema : il est dessine quand meme, et les defauts reviennent comme
+    # pistes d'amelioration. La boucle garde la meilleure version (jamais d'impasse).
     defauts = defauts_de_connexion(dessin) + defauts_de_placement(dessin)
-    if defauts:
-        raise ValueError("Schema illisible. " + " ".join(defauts))
     dessin.save(sortie)
-    return {"composants": trouves, "total": sum(trouves.values())}
+    return {"composants": trouves, "total": sum(trouves.values()), "defauts": defauts}
 
 
 def main(argv):

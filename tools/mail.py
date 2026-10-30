@@ -28,6 +28,11 @@ MAIL_MOT_DE_PASSE = (
 )
 MAIL_IMAP_SSL = bool(reglage("mail.imap_ssl", True))
 
+
+def _mail_mdp():
+    """Mot de passe d'application (utilise aussi par tools/finances.py)."""
+    return MAIL_MOT_DE_PASSE
+
 # Brouillon en attente, rempli par preparer_mail puis envoye par envoyer_mail.
 _BROUILLON = {}
 

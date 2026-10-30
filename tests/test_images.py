@@ -137,8 +137,8 @@ class GenerationTest(Base):
             (Reponse(429, {"detail": "rate"}), "quota"),
             (Reponse(404, None, "404 page not found"), "n'existe pas sur l'API hebergee"),
             (Reponse(422, {"detail": "bad width"}), "bad width"),
-            (Reponse(503, None, "down"), "serveur de NVIDIA"),
-            (FauxRequests.exceptions.Timeout(), "n'a pas repondu"),
+            (Reponse(503, None, "down"), "serveurs d'images de NVIDIA"),
+            (FauxRequests.exceptions.Timeout(), "ne repondent pas"),
             (FauxRequests.exceptions.ConnectionError(), "Pas de connexion"),
             (Reponse(200, {"artifacts": [{"base64": "", "finishReason": "CONTENT_FILTERED"}]}), "filtre"),
             (Reponse(200, {"artifacts": [{"base64": base64.b64encode(b"pas une image").decode(),
@@ -169,11 +169,12 @@ class GenerationTest(Base):
             chemin = im.generer("a flyer", au_nouvel_essai=annonces.append)
         self.assertTrue(chemin.is_file())
         self.assertEqual((len(faux.appels), annonces), (2, [500]))
+        self.assertTrue(faux.appels[1].endswith(im.MODELE_SECOURS))     # 2e essai : modele de secours
         faux = Sequence([Reponse(500, None, "x"), Reponse(503, None, "y")])
         with patch.dict(sys.modules, {"requests": faux}), self.assertRaises(im.ErreurImage) as e:
             im.generer("a flyer")
-        self.assertIn("deux fois de suite", str(e.exception))
-        self.assertIn("pas ta demande", str(e.exception))
+        self.assertIn("modele de secours compris", str(e.exception))
+        self.assertIn("pas ta cle", str(e.exception))
         faux = Sequence([Reponse(402, {"detail": "x"})])
         with patch.dict(sys.modules, {"requests": faux}), self.assertRaises(im.ErreurImage):
             im.generer("a flyer")

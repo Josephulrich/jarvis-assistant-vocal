@@ -99,9 +99,11 @@ class ExecuterTest(Base):
 
 class LisibiliteTest(Base):
     def refus(self, code, motif):
-        ok, erreur = self.lancer("with schemdraw.Drawing() as d:\n    d.config(unit=3)\n" + code)
-        self.assertFalse(ok)
-        self.assertIn(motif, erreur)
+        # Un vrai non-circuit est refuse ; un defaut de trace est dessine quand meme et
+        # signale (la boucle garde la meilleure version : jamais d'impasse).
+        ok, resultat = self.lancer("with schemdraw.Drawing() as d:\n    d.config(unit=3)\n" + code)
+        signale = resultat if not ok else " ".join(resultat.get("defauts") or [])
+        self.assertIn(motif, signale)
 
     def test_blocs_au_lieu_de_composants(self):
         self.refus("    elm.Rect(corner1=(0, 0), corner2=(4, 2))\n"

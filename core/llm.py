@@ -466,6 +466,11 @@ def demander_confirmation_cloud(raison: str = "") -> bool:
     """
     global _ATTENTE_CONFIRMATION_CLOUD, _RAISON_CONFIRMATION_CLOUD, _REPONSE_CONFIRMATION_CLOUD
 
+    # 0. Sans cle cloud, inutile de demander : la reponse serait un echec.
+    if not cloud.disponible():
+        LOG.info("Basculement cloud impossible (%s) : aucune cle configuree, maintien en local.", raison)
+        return False
+
     # 1. Vérifie si la confirmation est activée dans la config
     if not reglage("routage.demander_confirmation_cloud", True):
         LOG.info("Confirmation cloud désactivée par configuration : basculement direct autorisé.")
@@ -767,6 +772,11 @@ def llm():
                 _LLM = OpenAIProvider(cloud.modele(qualite=qualite), qualite=qualite)
             else:
                 _LLM = ClaudeProvider(cloud.modele(qualite=qualite))
+            if not _LLM.disponible():
+                # Mode cloud sans cle : on repond en local plutot que d'echouer a chaque
+                # demande (« cle non configuree »).
+                LOG.warning("mode %s sans cle cloud : repli sur le modele local", m)
+                _LLM = OllamaProvider()
         LOG.info("provider LLM : %s (mode %s, modele %s)",
                  _LLM.nom, m, getattr(_LLM, "modele", "-"))
     return _LLM

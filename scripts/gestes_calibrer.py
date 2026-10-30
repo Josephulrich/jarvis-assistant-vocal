@@ -8,7 +8,6 @@ gestes/calibration.json (prioritaire sur config.yaml), 'q' quitte. Aucune image
 n'est enregistrée. Voir docs/gestes.md.
 """
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 from core.config import reglage  # noqa: E402
-from core.gestes import _seuils  # noqa: E402
+from core.gestes import _seuils, environnement_isole  # noqa: E402
 
 PY = RACINE / "gestes" / ".venv-tracker" / "Scripts" / "python.exe"
 
@@ -38,7 +37,7 @@ def main():
         "url": "", "token": "",
         "model_path": str(RACINE / "gestes" / "models" / "hand_landmarker.task"),
     }
-    env = dict(os.environ, GESTES_CONF=json.dumps(conf))
+    env = environnement_isole(GESTES_CONF=json.dumps(conf))   # sans PYTHONHOME de Jarvis
     print("Calibration : t/T maintien, c/C cooldown, w/W pas horizontal, "
           "v/V pas vertical, z/Z zoom avant, r/R zoom arrière, x/X tenue zoom, "
           "p clic souris, k/K seuil pincement, i inverser vertical, s sauver, q quitter")

@@ -318,7 +318,8 @@ def router_commande_media(phrase, piece=""):
             break
     marque_musique = False
     if type_media == "titre":
-        for prefixe in (("la", "chanson"), ("le", "morceau"), ("le", "titre"),
+        for prefixe in (("le", "son", "de"), ("le", "son", "d"), ("un", "son", "de"), ("son", "de"),
+                        ("la", "chanson"), ("le", "morceau"), ("le", "titre"),
                         ("chanson",), ("morceau",), ("titre",)):
             if tuple(mots[:len(prefixe)]) == prefixe:
                 del mots[:len(prefixe)]

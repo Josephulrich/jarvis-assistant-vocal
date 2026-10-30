@@ -196,7 +196,7 @@
       <button type="button" id="recentrer">Recentrer</button>
       <button type="button" class="principal" id="valider" disabled>Valider · exporter STEP</button>
     </div>
-    <span class="aide">Souris : glisser pour tourner · molette pour zoomer · clic droit pour deplacer</span>
+    <span class="aide">Souris : glisser pour tourner · molette pour zoomer · clic droit pour deplacer · Doigts : pincer-glisser pour tourner, deux mains pincees pour eclater</span>
   </section>
 
 <script type="module">
@@ -523,10 +523,68 @@ $("niveauEclate").addEventListener("input", (e) => reglerEclatement(Number(e.tar
 document.querySelectorAll("#axes button").forEach((b) =>
   b.addEventListener("click", () => reglerEclatement(niveau || 0.6, b.dataset.axe)));
 
+// ------------------------------------------------------------- manipulation (gestes, voix)
+// Le HUD Stark (meme origine) transmet les gestes de la main : pincer et glisser tourne
+// la piece, deux mains pincees qui s'ecartent l'eclatent. La voix (« tourne a gauche »,
+// « vue de dessus », « zoome ») passe par l'etat de Jarvis (e.vue.commande).
+const spherique = new THREE.Spherical();
+let rotationRestante = 0, inclinaisonRestante = 0, zoomRestant = 1;
+function orbiter(dTheta, dPhi) {
+  const decalage = camera.position.clone().sub(controles.target);
+  spherique.setFromVector3(decalage);
+  spherique.theta -= dTheta;
+  spherique.phi = Math.max(0.05, Math.min(Math.PI - 0.05, spherique.phi - dPhi));
+  decalage.setFromSpherical(spherique);
+  camera.position.copy(controles.target).add(decalage);
+  camera.lookAt(controles.target);
+}
+function zoomer(facteur) {
+  const decalage = camera.position.clone().sub(controles.target);
+  const distance = Math.max(tailleModele * 0.3 || 5, Math.min(5000, decalage.length() * facteur));
+  camera.position.copy(controles.target).add(decalage.setLength(distance));
+}
+function suspendreRotationAuto() {
+  controles.autoRotate = false; clearTimeout(reprise);
+  reprise = setTimeout(() => { controles.autoRotate = !reduit; }, 4000);
+}
+function vuePredefinie(nom) {
+  const decalage = camera.position.clone().sub(controles.target);
+  spherique.setFromVector3(decalage);
+  const cibles = { dessus: [spherique.theta, 0.06], face: [0, Math.PI / 2], cote: [Math.PI / 2, Math.PI / 2], iso: [Math.PI / 4, 0.95] };
+  const [theta, phi] = cibles[nom] || cibles.iso;
+  let dTheta = spherique.theta - theta;
+  dTheta = Math.atan2(Math.sin(dTheta), Math.cos(dTheta));        // plus court chemin
+  rotationRestante = dTheta; inclinaisonRestante = spherique.phi - phi;
+}
+function manipuler(m) {
+  suspendreRotationAuto();
+  switch (m.action) {
+    case "orbite": orbiter(Number(m.dx) || 0, Number(m.dy) || 0); break;            // geste continu
+    case "tourner_gauche": rotationRestante -= Math.PI / 4; break;                    // anime (voix)
+    case "tourner_droite": rotationRestante += Math.PI / 4; break;
+    case "incliner_haut": inclinaisonRestante += Math.PI / 8; break;
+    case "incliner_bas": inclinaisonRestante -= Math.PI / 8; break;
+    case "zoom_avant": zoomRestant *= 0.7; break;
+    case "zoom_arriere": zoomRestant /= 0.7; break;
+    case "zoom": zoomer(Math.max(0.5, Math.min(2, Number(m.facteur) || 1))); break;
+    case "eclater": reglerEclatement(m.niveau != null ? Number(m.niveau) : niveau + (Number(m.delta) || 0.25), m.axe); break;
+    case "rassembler": reglerEclatement(0); break;
+    case "recentrer": reglerEclatement(0); cadrer(...dernierCadrage); break;
+    case "vue_dessus": vuePredefinie("dessus"); break;
+    case "vue_face": vuePredefinie("face"); break;
+    case "vue_cote": vuePredefinie("cote"); break;
+    case "vue_iso": vuePredefinie("iso"); break;
+  }
+}
+addEventListener("message", (e) => {
+  if (e.origin === location.origin && e.data && e.data.type === "cad-geste") manipuler(e.data);
+});
+
 // ------------------------------------------------------------- etat (sondage)
 
 const LIBELLES = { vide: "Inactif", generation: "Conception", pret: "Apercu pret",
                    erreur: "Echec", export: "Export", exporte: "Exporte" };
+let versionCommande = -1;
 let versionAffichee = -1, versionVue = -1, conceptuelle = true, importe = false, sourceModele = "";
 const ETAPES = {   // statut -> [etape 1, 2, 3] : "" | "encours" | "fait"
   generation: ["encours", "", ""], pret: ["fait", "encours", ""], erreur: ["", "", ""],
@@ -582,6 +640,11 @@ function appliquerEtat(e) {
     versionVue = e.vue.version;
     reglerEclatement(e.vue.eclate, e.vue.axe);
   }
+  if (e.commande && e.commande.version !== versionCommande) {   // « tourne a gauche » dit a Jarvis
+    const premiere = versionCommande < 0;
+    versionCommande = e.commande.version;
+    if (!premiere && e.commande.action) manipuler({ action: e.commande.action });
+  }
 }
 
 async function sonder() {
@@ -634,6 +697,15 @@ function animer() {
   socle.rotation.y = -t * 0.05;                       // l'anneau gradue derive doucement
   // Les composants glissent en douceur vers leur position eclatee.
   for (const c of composants) c.groupe.position.lerp(c.cible, reduit ? 1 : 0.12);
+  // rotations et zooms demandes (voix, vues predefinies) : en douceur
+  if (Math.abs(rotationRestante) > 1e-3 || Math.abs(inclinaisonRestante) > 1e-3) {
+    const k = reduit ? 1 : 0.14, dT = rotationRestante * k, dP = inclinaisonRestante * k;
+    orbiter(dT, dP); rotationRestante -= dT; inclinaisonRestante -= dP;
+  }
+  if (Math.abs(zoomRestant - 1) > 1e-3) {
+    const f = reduit ? zoomRestant : Math.pow(zoomRestant, 0.14);
+    zoomer(f); zoomRestant /= f;
+  }
   controles.update();
   rendu.render(scene, camera);
 }

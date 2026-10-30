@@ -30,6 +30,9 @@ LOG = logging.getLogger("jarvis.images")
 RACINE = Path(__file__).resolve().parent.parent
 URL_BASE = "https://ai.api.nvidia.com/v1/genai/"
 MODELE_DEFAUT = "black-forest-labs/flux.1-dev"
+# Secours si le modele principal est en panne chez NVIDIA (5xx ou pas de reponse) :
+# meme famille, 4 etapes, bien plus rapide.
+MODELE_SECOURS = "black-forest-labs/flux.1-schnell"
 VAR_CLE, VAR_EXPIRATION = "FLUX1_API_KEY", "FLUX1_KEY_EXPIRY"
 ALERTE_JOURS = 15
 FORMATS = {"carre": (1024, 1024), "paysage": (1344, 768), "portrait": (768, 1344)}
@@ -140,30 +143,40 @@ def generer(description, format_image="carre", seed=0, nom=None, au_nouvel_essai
         "seed": int(seed or 0),
         "steps": max(1, min(int(reglage("images.etapes", 30) or 30), 50)),
     }
-    delai = max(20, min(int(reglage("images.timeout", 120) or 120), 600))
+    delai = max(20, min(int(reglage("images.timeout", 90) or 90), 600))
     LOG.info("images: appel %s%s (%dx%d, %d etapes)", URL_BASE, modele, largeur, hauteur,
              corps["steps"])
-    try:
-        for essai in (1, 2):
-            reponse = requests.post(URL_BASE + modele, json=corps, timeout=delai, headers={
+    secours = str(reglage("images.modele_secours", MODELE_SECOURS) or "").strip().strip("/")
+    tentatives = [(modele, corps)]
+    if secours and secours != modele:
+        tentatives.append((secours, {"prompt": corps["prompt"], "width": largeur, "height": hauteur,
+                                      "seed": corps["seed"], "steps": 4}))
+    else:
+        tentatives.append((modele, corps))
+    reponse = None
+    for essai, (nom_modele, charge) in enumerate(tentatives, 1):
+        try:
+            reponse = requests.post(URL_BASE + nom_modele, json=charge, timeout=delai, headers={
                 "Authorization": f"Bearer {jeton}", "Accept": "application/json"})
-            # 5xx : panne ou surcharge passagere de NVIDIA (constate : 500 au bout de 60 s,
-            # puis la meme demande reussit) -> un seul nouvel essai, annonce.
-            if reponse.status_code < 500 or essai == 2:
-                break
-            LOG.warning("images: NVIDIA a repondu %s (%s), nouvel essai", reponse.status_code,
-                        _detail(reponse))
-            if au_nouvel_essai:
-                au_nouvel_essai(reponse.status_code)
-    except requests.exceptions.Timeout:
-        raise ErreurImage(f"L'API NVIDIA n'a pas repondu en {delai} secondes. Aucune image "
-                          "n'a ete creee.") from None
-    except requests.exceptions.ConnectionError:
-        raise ErreurImage("Pas de connexion a l'API NVIDIA (reseau indisponible ou serveur "
-                          "injoignable). Aucune image n'a ete creee.") from None
-    except requests.exceptions.RequestException as e:
-        raise ErreurImage(f"Appel a l'API NVIDIA impossible ({type(e).__name__}). Aucune "
-                          "image n'a ete creee.") from None
+        except requests.exceptions.Timeout:
+            reponse = None
+            LOG.warning("images: %s sans reponse en %ss", nom_modele, delai)
+        except requests.exceptions.ConnectionError:
+            raise ErreurImage("Pas de connexion a l'API NVIDIA (reseau indisponible ou serveur "
+                              "injoignable). Aucune image n'a ete creee.") from None
+        except requests.exceptions.RequestException as e:
+            raise ErreurImage(f"Appel a l'API NVIDIA impossible ({type(e).__name__}). Aucune "
+                              "image n'a ete creee.") from None
+        # 5xx ou silence : panne ou surcharge de NVIDIA -> un essai sur le modele de secours.
+        if (reponse is not None and reponse.status_code < 500) or essai == len(tentatives):
+            break
+        LOG.warning("images: %s en panne (%s), essai avec %s", nom_modele,
+                    "pas de reponse" if reponse is None else reponse.status_code, tentatives[essai][0])
+        if au_nouvel_essai:
+            au_nouvel_essai(0 if reponse is None else reponse.status_code)
+    if reponse is None:
+        raise ErreurImage(f"Les serveurs d'images de NVIDIA ne repondent pas (panne de leur cote, "
+                          f"pas ta cle). Aucune image n'a ete creee : reessaie plus tard.")
     code = reponse.status_code
     if code != 200:
         detail = _detail(reponse)
@@ -181,9 +194,9 @@ def generer(description, format_image="carre", seed=0, nom=None, au_nouvel_essai
         elif code == 422:
             raison = f"la requete est refusee par NVIDIA (parametres invalides : {detail})"
         elif code >= 500:
-            raison = (f"le serveur de NVIDIA est en erreur (code {code}), deux fois de suite. "
-                      "C'est une panne ou une surcharge de leur cote, pas ta demande : "
-                      "reessaie dans une minute")
+            raison = (f"les serveurs d'images de NVIDIA sont en panne (code {code}), modele de "
+                      "secours compris. C'est de leur cote, pas ta cle ni ta demande : "
+                      "reessaie plus tard")
         else:
             raison = f"NVIDIA a repondu avec l'erreur {code} ({detail})"
         raise ErreurImage(f"Echec de la generation : {raison}. Aucune image n'a ete creee.")

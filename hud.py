@@ -266,6 +266,18 @@ def _page_interface():
     return _FICHIER_HTML if choix == "classique" or not _PAGE_STARK.is_file() else _PAGE_STARK
 
 
+def mains(liste):
+    """Bouts de doigts suivis par la webcam (mode doigts), vers les seuls HUD Stark.
+    Jamais gardes dans l'historique : ~24 envois par seconde."""
+    donnees = json.dumps({"t": "mains", "v": liste}, ensure_ascii=False)
+    with _VERROU:
+        for fil in list(_CLIENTS_STARK):
+            try:
+                fil.put_nowait(donnees)
+            except queue.Full:
+                pass          # client en retard : cette image de doigts est simplement perdue
+
+
 def afficher_dans_hud(vue):
     """Ouvre `vue` (cao, images, schema, quotidien...) dans une fenetre du HUD Stark.
 
@@ -426,6 +438,13 @@ def _appliquer_controle(donnees):
             name="hud-test-voix",
         ).start()
         resultat = {"ok": True, "message": "Test vocal lance."}
+    elif action == "doigts":
+        # Bouton « Doigts » du HUD : la webcam suit les doigts (tracker local isole).
+        from core import gestes
+        if bool(donnees.get("valeur")):
+            message = gestes.demarrer_doigts()
+            return {"ok": gestes.actif(), "message": message}
+        return {"ok": True, "message": gestes.arreter()}
     else:
         return {"ok": False, "message": "Controle inconnu."}
 
@@ -456,6 +475,9 @@ def _commander_hud_spotify(donnees):
     valeur = donnees.get("valeur")
     if action == "favori" and not isinstance(valeur, bool):
         return {"ok": False, "message": "État favori invalide."}
+    if action == "playlist" and valeur is not None and not (
+            isinstance(valeur, str) and re.fullmatch(r"spotify:track:[A-Za-z0-9]{1,64}", valeur)):
+        return {"ok": False, "message": "Titre de départ invalide."}
     if action == "volume" and (
             isinstance(valeur, bool) or not isinstance(valeur, int)
             or not 0 <= valeur <= 100):
@@ -666,9 +688,13 @@ class _Poignee(BaseHTTPRequestHandler):
                 self._json({"ok": False, "message": str(erreur)[:160]}, 500)
         elif chemin == "/api/spotify":
             from urllib.parse import parse_qs, urlsplit
-            inclure_playlists = parse_qs(urlsplit(self.path).query).get(
-                "playlists", [""])[0] == "1"
+            requete = parse_qs(urlsplit(self.path).query)
+            inclure_playlists = requete.get("playlists", [""])[0] == "1"
             try:
+                if "pistes" in requete:                 # contenu d'une playlist
+                    from tools import spotify
+                    self._json(spotify.pistes_playlist(requete["pistes"][0]))
+                    return
                 self._json(_etat_hud_spotify(inclure_playlists))
             except Exception as e:
                 from tools.spotify import message_erreur_spotify
@@ -724,9 +750,40 @@ class _Poignee(BaseHTTPRequestHandler):
             nom = chemin[len("/image/fichier/"):]
             fichier = images.chemin_image(nom)
             self._fichier(fichier, images.TYPES.get(Path(nom).suffix.lower(), "image/jpeg"))
-        elif chemin in ("/api/vision/capture.png", "/web/temp/screen_capture.png"):
+        elif chemin == "/api/lecteur/miniature":
+            # Miniature YouTube d'un titre de playlist locale : redirection vers l'image
+            # publique (identifiant resolu une fois puis garde), 404 sinon.
+            from urllib.parse import parse_qs, urlsplit
+            from tools import lecteur
+            requete = parse_qs(urlsplit(self.path).query)
+            playlist_id = requete.get("playlist", [""])[0]
+            piste_id = requete.get("piste", [""])[0]
+            if not (re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", playlist_id)
+                    and re.fullmatch(r"[a-f0-9]{32}", piste_id)):
+                self.send_error(400)
+                return
+            adresse = lecteur.miniature_piste(playlist_id, piste_id)
+            if not adresse:
+                self.send_error(404)
+                return
+            self.send_response(302)
+            self.send_header("Location", adresse)
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+        elif chemin in ("/api/vision/capture.png", "/api/vision/capture.jpg"):
+            # Derniere capture d'ecran, gardee en memoire par tools/ecran (jamais sur disque).
             from tools import ecran
-            self._fichier(ecran.chemin_capture_temp(), "image/png", cache=False)
+            corps = ecran.derniere_capture_jpeg()
+            if not corps:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(corps)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            self.wfile.write(corps)
         else:
             self.send_error(404)
 
@@ -821,6 +878,22 @@ class _Poignee(BaseHTTPRequestHandler):
             except (OSError, RuntimeError) as erreur:
                 self._json({"ok": False, "message": str(erreur)[:160]}, 502)
             return
+        if chemin == "/api/confirmation_cloud":
+            # Bouton Oui/Non du bandeau Cloud : debloque la demande en attente.
+            from core import llm
+            try:
+                reponse = json.loads(corps.decode("utf-8")).get("reponse")
+            except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+                reponse = None
+            if reponse not in ("oui", "non"):
+                self._json({"ok": False, "message": "Réponse attendue : oui ou non."}, 400)
+                return
+            if not llm.attente_confirmation_cloud():
+                self._json({"ok": False, "message": "Aucune demande cloud en attente."}, 409)
+                return
+            accepte = llm.resoudre_confirmation_cloud(reponse == "oui")
+            self._json({"ok": True, "message": "Cloud accepté." if accepte else "Je reste en local."})
+            return
         if chemin == "/api/etude/cours":
             if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() \
                     != "application/pdf":
@@ -882,6 +955,8 @@ class _Poignee(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(corps)))
+        # Jamais de version perimee : un rechargement prend toujours la page a jour.
+        self.send_header("Cache-Control", "no-store")
         # SAMEORIGIN : le HUD Stark affiche ces pages dans ses fenetres ; un site
         # tiers ne peut toujours pas les encadrer (detournement de clics).
         self.send_header("X-Frame-Options", "SAMEORIGIN")

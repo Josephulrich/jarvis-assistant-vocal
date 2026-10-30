@@ -36,3 +36,31 @@ def calculer(expression: str, unite: str = "") -> str:
         return f"Calcul impossible : {e} Corrige l'expression et reessaie."
     return (f"Resultat exact : {r['texte']} (expression evaluee : {r['expression']}). "
             "Donne ce resultat tel quel, sans le recalculer.")
+
+
+@outil(
+    nom="calculer_pont_diviseur",
+    mcp_expose=True,
+    description="Calcule EXACTEMENT les resistances d'un pont diviseur de tension (une ou "
+                "plusieurs sorties), en valeurs normalisees E24 ou E12, avec les tensions "
+                "reellement obtenues et le courant. Ex. 12 V vers 5 V et 3,3 V : "
+                "tension_entree=12, sorties=[5, 3.3]. Ne choisis jamais les valeurs de tete.",
+    parametres={
+        "type": "object",
+        "properties": {
+            "tension_entree": {"type": "number", "description": "Tension d'entree en volts."},
+            "sorties": {"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 6,
+                        "description": "Tensions de sortie voulues, en volts."},
+            "serie": {"type": "string", "enum": ["E24", "E12"], "description": "Serie de valeurs (defaut E24)."},
+        },
+        "required": ["tension_entree", "sorties"],
+    },
+)
+def calculer_pont_diviseur(tension_entree: float, sorties=None, serie: str = "E24") -> str:
+    from core.calcul import pont_diviseur, texte_pont_diviseur
+    try:
+        resultat = pont_diviseur(tension_entree, sorties or [], serie if serie in ("E24", "E12") else "E24")
+    except (ErreurCalcul, TypeError, ValueError) as e:
+        return f"Calcul impossible : {e}"
+    return ("Pont diviseur calcule exactement (resistances du haut vers la masse) :\n"
+            + texte_pont_diviseur(resultat) + "\nDonne ces valeurs telles quelles.")

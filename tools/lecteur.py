@@ -222,6 +222,84 @@ def ajouter_morceau_en_cours(playlist_id):
     return ajouter_piste(playlist_id, recherche, titre or recherche)
 
 
+# ------------------------------------------------------------------ miniatures
+
+# Recherche -> identifiant de video YouTube, pour afficher une miniature par titre dans
+# le HUD. Seuls ces identifiants publics sont gardes, a cote des playlists.
+FICHIER_MINIATURES = RACINE / "logs" / "mpv" / "miniatures.json"
+_ID_VIDEO = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+_VERROU_MINIATURES = threading.Lock()
+_RESOLUTIONS = threading.BoundedSemaphore(2)      # au plus 2 yt-dlp a la fois
+
+
+def id_video(adresse):
+    """Identifiant YouTube contenu dans une adresse, ou None."""
+    m = _ID_VIDEO.search(str(adresse or ""))
+    return m.group(1) if m else None
+
+
+def url_miniature(video_id):
+    return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
+
+
+def _cache_miniatures():
+    try:
+        contenu = json.loads(FICHIER_MINIATURES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(contenu, dict):
+        return {}
+    return {k: v for k, v in contenu.items()
+            if isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", v)}
+
+
+def _memoriser_video(recherche, adresse):
+    video = id_video(adresse)
+    cle = " ".join(str(recherche or "").split()).casefold()
+    if not video or not cle or id_video(cle):
+        return
+    with _VERROU_MINIATURES:
+        cache = _cache_miniatures()
+        if cache.get(cle) == video:
+            return
+        cache[cle] = video
+        if len(cache) > 5000:                     # borne : les plus anciennes partent
+            cache = dict(list(cache.items())[-5000:])
+        try:
+            FICHIER_MINIATURES.parent.mkdir(parents=True, exist_ok=True)
+            FICHIER_MINIATURES.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            LOG.warning("lecteur: cache des miniatures non enregistre")
+
+
+def miniature_recherche(recherche):
+    """URL de miniature d'une recherche : adresse directe, cache, sinon une recherche
+    yt-dlp (une fois, puis gardee). None si introuvable."""
+    video = id_video(recherche)
+    if video:
+        return url_miniature(video)
+    cle = " ".join(str(recherche or "").split()).casefold()
+    video = _cache_miniatures().get(cle)
+    if video:
+        return url_miniature(video)
+    with _RESOLUTIONS:
+        video = _cache_miniatures().get(cle)          # resolue entre-temps par un voisin
+        if not video:
+            try:
+                _titre, adresse, _duree = chercher(recherche)
+            except (RuntimeError, OSError, ValueError):
+                return None
+            _memoriser_video(recherche, adresse)
+            video = id_video(adresse)
+    return url_miniature(video) if video else None
+
+
+def miniature_piste(playlist_id, piste_id):
+    playlist = next((p for p in playlists_locales() if p["id"] == playlist_id), None)
+    piste = next((p for p in (playlist or {}).get("pistes", []) if p["id"] == piste_id), None)
+    return miniature_recherche(piste["recherche"]) if piste else None
+
+
 # ------------------------------------------------------------------ console
 
 def console(message):
@@ -338,6 +416,7 @@ def etat_hud():
             "playlist_id": playlist_id,
             "playlist_nom": playlist_nom,
             "piste_id": _ETAT.get("piste_id"),
+            "miniature": url_miniature(id_video(_ETAT.get("url"))) if id_video(_ETAT.get("url")) else "",
         },
         "playlists": playlists_locales(),
     }
@@ -463,6 +542,7 @@ def jouer(adresse, titre, video=False, recherche=None):
         ok, detail = _attendre_lecture(adresse, processus)
         if ok:
             _ETAT.update(titre=titre, url=adresse, recherche=recherche or titre)
+            _memoriser_video(recherche or titre, adresse)
             _surveiller()
         return ok, detail
 
@@ -768,6 +848,62 @@ def commande_transport(action, playlist_id=None):
 def lire_musique(recherche: str = "", video: bool = False) -> str:
     message, _ = _executer_recherche(recherche, video=bool(video))
     return message
+
+
+def _playlist_par_nom(nom):
+    """Playlist locale dont le nom correspond (sans accents ni casse), ou None."""
+    cle = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(nom or "").lower())).split())
+    if not cle:
+        return None
+    normal = lambda t: " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(t.lower())).split())
+    playlists = playlists_locales()
+    return (next((p for p in playlists if normal(p["nom"]) == cle), None)
+            or next((p for p in playlists if cle in normal(p["nom"]) or normal(p["nom"]) in cle), None))
+
+
+@outil(
+    nom="lire_playlist_locale",
+    description="Joue une playlist LOCALE de Jarvis (lecteur mpv, fenetre Musique : Favoris, "
+                "Travail, et celles que l'utilisateur a creees). Pour 'lis ma playlist "
+                "Favoris', 'joue la playlist Travail'. Sans nom : liste les playlists.",
+    parametres={
+        "type": "object",
+        "properties": {"nom": {"type": "string", "description": "Nom de la playlist."}},
+    },
+    lent=True,
+    phrase_attente="Je lance la playlist.",
+)
+def lire_playlist_locale(nom: str = "") -> str:
+    playlist = _playlist_par_nom(nom)
+    if playlist is None:
+        noms = ", ".join(p["nom"] for p in playlists_locales()) or "aucune"
+        return f"Je ne trouve pas la playlist « {nom} ». Tes playlists locales : {noms}."
+    try:
+        return lire_playlist(playlist["id"])
+    except (ValueError, RuntimeError) as erreur:
+        return str(erreur)
+
+
+def router_playlist_locale(phrase, piece=""):
+    """« lis / joue / lance (ma) playlist X » quand X est une playlist locale, ou quand
+    Spotify n'est pas configure : jamais Spotify par erreur."""
+    if piece:
+        return None
+    texte = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(phrase or "").lower())).split())
+    m = re.search(r"\b(?:lis|lire|joue|jouer|lance|lancer|mets|mettre|ecoute|ecouter|demarre)\b"
+                  r"(?: moi)?(?: (?:ma|la|une|mes))? playlists? (.+)$", texte)
+    if not m or "spotify" in texte:
+        return None
+    nom = re.sub(r"^(?:locale |de |d |du )", "", m.group(1)).strip()
+    if _playlist_par_nom(nom):
+        return "lire_playlist_locale", {"nom": nom}
+    try:
+        from tools import spotify
+        if spotify._configure():
+            return None                      # Spotify connait peut-etre cette playlist
+    except Exception:
+        pass
+    return "lire_playlist_locale", {"nom": nom}
 
 
 @outil(

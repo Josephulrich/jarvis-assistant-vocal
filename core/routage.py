@@ -27,6 +27,17 @@ _MODES = ("local", "hybride", "qualite")
 # ------------------------------------------------------------------ modes
 
 def mode_actuel():
+    """Mode effectif. Un mode cloud sans aucune cle devient « local » : sinon chaque
+    demande echouerait sur « cle non configuree » (et la vision ne tournerait pas)."""
+    m = mode_configure()
+    if m != "local":
+        from core import cloud
+        if not cloud.cle_presente():
+            return "local"
+    return m
+
+
+def mode_configure():
     m = (reglage("mode", "hybride") or "hybride").lower()
     if m == "cloud":                 # compat : ancien binaire cloud/local
         m = "hybride"

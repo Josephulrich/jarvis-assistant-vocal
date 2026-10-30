@@ -173,6 +173,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .barre span { font: 10px var(--f-mono); color: var(--bleu-vif); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .barre button { width: 24px; height: 22px; display: grid; place-items: center; cursor: pointer; color: var(--bleu-vif); background: transparent; border: 1px solid var(--trait-vif); font: 700 12px var(--f-mono); }
 .barre button:hover { color: var(--fond); background: var(--bleu); }
+.fenetre.reduite { height: auto !important; }
+.fenetre.reduite .contenu { display: none; }
 .contenu { padding: 12px; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
 .contenu.cadre { padding: 0; }
 .contenu iframe { flex: 1; width: 100%; border: 0; background: #020a14; }
@@ -191,6 +193,44 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .commandes-m { display: flex; gap: 8px; justify-content: center; }
 .commandes-m button { width: 46px; height: 36px; font: 700 14px var(--f-mono); color: var(--glace); background: rgba(29,121,184,.15); border: 1px solid var(--trait-vif); cursor: pointer; }
 .commandes-m button.principal { width: 58px; background: var(--bleu); color: var(--fond); }
+.biblio { display: grid; gap: 12px; align-content: start; }
+.biblio h4 { margin: 0 0 8px; font: 700 9px var(--f-titre); letter-spacing: .22em; color: var(--bleu-vif); text-transform: uppercase; }
+.biblio img, .biblio i { display: block; object-fit: cover; background: conic-gradient(from 30deg, #0b3a66, #36b4ff, #06203a, #0b3a66); }
+.mosaique { display: grid; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--trait-vif); box-shadow: 0 0 16px rgba(54,180,255,.25); }
+.mosaique.quatre { grid-template-columns: 1fr 1fr; }
+.mosaique > * { width: 100%; height: 100%; min-height: 0; }
+.cartes-pl { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.carte-pl { display: grid; gap: 6px; padding: 8px; text-align: left; color: var(--glace); background: rgba(29,121,184,.08); border: 1px solid var(--trait); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.carte-pl:hover, .carte-pl.survol { border-color: var(--bleu); background: rgba(29,121,184,.25); transform: translateY(-2px); }
+.carte-pl b { font: 600 14px var(--f-texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carte-pl small, .entete-pl small { display: block; font: 10px var(--f-mono); color: var(--faible); letter-spacing: .08em; }
+.retour-pl, .lire-pl { justify-self: start; font: 700 10px var(--f-titre); letter-spacing: .14em; color: var(--glace); background: rgba(29,121,184,.15); border: 1px solid var(--trait-vif); padding: 6px 12px; cursor: pointer; }
+.lire-pl { background: var(--bleu); color: var(--fond); margin-top: 8px; }
+.entete-pl { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; }
+.entete-pl b { display: block; font: 700 17px var(--f-titre); letter-spacing: .04em; color: var(--glace); }
+.pistes-pl { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.pistes-pl button { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; color: var(--glace); background: rgba(29,121,184,.06); border: 1px solid transparent; padding: 4px 8px; cursor: pointer; }
+.pistes-pl button:hover, .pistes-pl button.survol { border-color: var(--bleu); background: rgba(29,121,184,.25); }
+.pistes-pl button.en-cours { border-color: var(--bleu-vif); background: rgba(54,180,255,.18); box-shadow: inset 3px 0 0 var(--bleu-vif); }
+.pistes-pl .num { width: 22px; flex: none; text-align: right; font: 10px var(--f-mono); color: var(--faible); }
+.pistes-pl img, .pistes-pl i { width: 64px; height: 36px; flex: none; }
+.pistes-pl .titre-p { min-width: 0; flex: 1; display: grid; }
+.pistes-pl .titre-p b { font: 600 14px var(--f-texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pistes-pl .titre-p small { font-size: 12px; color: var(--bleu-vif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reponse-vision { margin: 0; padding: 10px 12px; font: 500 15px/1.45 var(--f-texte); color: var(--glace); background: rgba(29,121,184,.12); border-left: 3px solid var(--bleu-vif); }
+.pistes-pl li { display: flex; gap: 4px; align-items: stretch; }
+.pistes-pl li > button:first-child { flex: 1; min-width: 0; }
+.pistes-pl .retirer-p { flex: none; width: auto; min-width: 34px; justify-content: center; font: 700 14px var(--f-mono); color: var(--faible); }
+.pistes-pl .retirer-p.arme, .action-pl.arme { color: #ffd2c2; border-color: #ff7a59; background: rgba(255, 90, 60, .22); }
+.actions-pl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.actions-pl .lire-pl { margin-top: 0; }
+.action-pl { font: 700 10px var(--f-titre); letter-spacing: .12em; color: var(--glace); background: rgba(29,121,184,.15); border: 1px solid var(--trait-vif); padding: 6px 10px; cursor: pointer; }
+.action-pl.danger { border-color: rgba(255, 122, 89, .6); }
+.ajout-pl { display: flex; gap: 6px; }
+.ajout-pl input { flex: 1; min-width: 0; font: 500 14px var(--f-texte); color: var(--glace); background: rgba(2, 12, 24, .8); border: 1px solid var(--trait-vif); padding: 7px 10px; }
+.ajout-pl input:focus { outline: none; border-color: var(--bleu-vif); box-shadow: 0 0 10px rgba(54,180,255,.35); }
+.ajout-pl .lire-pl { margin-top: 0; }
+.pistes-pl .duree { flex: none; font: 10px var(--f-mono); color: var(--faible); }
 .vue-capture { flex: 1; display: grid; place-items: center; background: #010810; border: 1px solid var(--trait); min-height: 200px; overflow: hidden; }
 .vue-capture img { max-width: 100%; max-height: 100%; }
 
@@ -218,6 +258,14 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .doigt { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; background: radial-gradient(circle, rgba(226,245,255,.5), rgba(54,180,255,.18) 55%, transparent 72%); filter: blur(2.5px); }
 .doigt.index { width: 46px; height: 46px; margin: -23px 0 0 -23px; background: radial-gradient(circle, rgba(255,255,255,.9), rgba(54,180,255,.4) 48%, transparent 72%); }
 .doigt.pince { animation: pince .28s ease-out; }
+.doigt { opacity: .75; }
+.viseur { position: absolute; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; border: 2px solid rgba(127, 211, 255, .8); box-shadow: 0 0 14px rgba(54, 180, 255, .55), inset 0 0 10px rgba(54, 180, 255, .3); transition: transform .12s, border-color .12s, background .12s; }
+.viseur i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: radial-gradient(circle, #fff, rgba(127, 211, 255, .7) 60%, transparent 72%); transform: scale(calc(.15 + var(--force, 0) * .85)); opacity: calc(.35 + var(--force, 0) * .65); transition: transform .06s linear; }
+.viseur.accroche { border-color: #fff; transform: scale(.82); }
+.viseur.presse { border-color: var(--bleu-vif); background: rgba(54, 180, 255, .28); transform: scale(.68); }
+.viseur.clic { animation: clicViseur .35s ease-out; }
+@keyframes clicViseur { 0% { box-shadow: 0 0 0 0 rgba(226, 245, 255, .9); } 100% { box-shadow: 0 0 0 26px rgba(226, 245, 255, 0); } }
+button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline: 2px solid var(--bleu-vif); outline-offset: 2px; box-shadow: 0 0 16px rgba(54, 180, 255, .55); }
 @keyframes pince { 50% { transform: scale(.5); filter: blur(0); } }
 #attente { position: fixed; z-index: 41; pointer-events: none; width: 64px; height: 64px; margin: -32px 0 0 -32px; }
 .toast { position: fixed; z-index: 26; left: 50%; bottom: 120px; transform: translateX(-50%); font: 11px var(--f-mono); color: var(--bleu-vif); background: var(--verre-fort); border: 1px solid var(--trait-vif); padding: 6px 12px; width: max-content; max-width: min(560px, calc(100vw - 32px)); text-align: center; animation: toast 6s forwards; }
@@ -677,7 +725,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
       case "niveau": S.niveau = Math.max(0, Math.min(1, Number(ev.v) || 0)); break;
       case "config": S.modele = ev.modele || ""; S.stt = ev.stt || ""; majReleve(); break;
       case "vous": ajouterEntree("vous", String(ev.texte)); S.echanges++; $("compteur").textContent = `${S.echanges} échange${S.echanges > 1 ? "s" : ""}`; break;
-      case "jarvis": ajouterEntree("jarvis", String(ev.texte)); break;
+      case "jarvis": ajouterEntree("jarvis", String(ev.texte)); repVision?.(String(ev.texte)); break;
       case "outil":
         ajouterEntree("outil", String(ev.nom), String(ev.detail || ""));
         if (/^projet_|remember/.test(String(ev.nom))) setTimeout(chargerProjets, 800);
@@ -699,6 +747,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
         break;
       }
       case "fenetre": ouvrirFenetre(String(ev.v)); break;
+      case "mains": recevoirMains(ev.v); break;
     }
   }
   function connecter() {
@@ -709,14 +758,17 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   }
   connecter(); majReleve(); majEtat();
 
-  $("bandeauConfirm").addEventListener("click", e => { const b = e.target.closest("[data-reponse]"); if (b) envoyerMessage(b.dataset.reponse); });
+  // la reponse part une seule fois : le bandeau disparait aussitot (l'action peut durer)
+  $("bandeauConfirm").addEventListener("click", e => { const b = e.target.closest("[data-reponse]"); if (b) { $("bandeauConfirm").hidden = true; envoyerMessage(b.dataset.reponse); } });
   $("bandeauCloud").addEventListener("click", async e => {
     const b = e.target.closest("[data-cloud]"); if (!b) return;
-    try { await poster("/api/confirmation_cloud", { reponse: b.dataset.cloud }); $("bandeauCloud").hidden = true; } catch (err) { toast(err.message); }
+    $("bandeauCloud").hidden = true;
+    try { toast((await poster("/api/confirmation_cloud", { reponse: b.dataset.cloud })).message); } catch (err) { toast(err.message); }
   });
 
   /* ---------------------------------------------------------- envoi de messages et documents */
-  const champ = $("champ"), aide = $("aideSaisie");
+  const champ = $("champ"), aide = $("aideSaisie"), champPrincipal = champ;
+  let saisie = champ;                    // champ ou ecrit le clavier virtuel
   let joints = [], envoiEnCours = false;
   async function envoyerMessage(texte) {
     texte = String(texte || "").trim();
@@ -766,7 +818,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 
   /* ---------------------------------------------------------- fenetres holographiques */
   const couche = $("fenetres"), ouvertes = new Map();
-  let zSuivant = 20, cascade = 0, majMusique = null;
+  let zSuivant = 20, cascade = 0, majMusique = null, repVision = null;
   const cadre = (src, titre) => c => { c.classList.add("cadre"); c.append(html("iframe", { src, title: titre })); };
   const FENETRES = {
     cao: { titre: "CAO", sous: "aperçu 3D de la pièce", l: 860, h: 600, init: cadre("/cad", "Aperçu CAO") },
@@ -774,16 +826,27 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     images: { titre: "Images", sous: "images générées", l: 820, h: 640, init: cadre("/image", "Images générées") },
     quotidien: { titre: "Recherche", sous: "réponse et sources", l: 720, h: 640, init: cadre("/quotidien", "Recherche du quotidien") },
     classique: { titre: "Console classique", sous: "réglages avancés, playlists, études", l: 1100, h: 720, init: cadre("/classique", "HUD classique") },
-    vision: { titre: "Vision", sous: "dernière capture d'écran analysée", l: 720, h: 480, init(c) {
+    vision: { titre: "Vision", sous: "dernière capture d'écran analysée", l: 720, h: 560, init(c, f) {
       const img = html("img", { alt: "Dernière capture d'écran analysée par Jarvis" });
       const rafraichir = () => { img.src = `/api/vision/capture.png?t=${Date.now()}`; };
       const outils = html("div", { class: "outils" }); const b = html("button", { type: "button", texte: "Rafraîchir" }); b.onclick = rafraichir;
-      const demander = html("button", { type: "button", texte: "Analyser l'écran" }); demander.onclick = () => envoyerMessage("Qu'est-ce qu'il y a sur mon écran ?");
+      const demander = html("button", { type: "button", texte: "Analyser l'écran" });
+      const reponse = html("p", { class: "reponse-vision", "aria-live": "polite" }); reponse.hidden = true;
+      // la reponse de Jarvis a l'analyse s'affiche ici, sous la capture qu'il vient de prendre
+      demander.onclick = async () => {
+        reponse.hidden = false; reponse.textContent = "Analyse en cours…";
+        repVision = texte => { reponse.textContent = texte; repVision = null; rafraichir(); };
+        await envoyerMessage("Qu'est-ce qu'il y a sur mon écran ?");
+      };
       outils.append(b, demander);
-      img.onerror = () => { img.replaceWith(html("p", { class: "legende-f", texte: "Aucune capture pour l'instant." })); };
-      c.append(outils, html("div", { class: "vue-capture" }, [img])); rafraichir();
+      const vide = html("p", { class: "legende-f", texte: "Aucune capture pour l'instant : clique sur « Analyser l'écran »." });
+      vide.hidden = true;
+      img.onerror = () => { img.hidden = true; vide.hidden = false; };
+      img.onload = () => { img.hidden = false; vide.hidden = true; };
+      c.append(outils, html("div", { class: "vue-capture" }, [img, vide]), reponse); rafraichir();
+      f._arret = () => { repVision = null; };
     } },
-    musique: { titre: "Musique", sous: "lecture en cours", l: 480, h: 360, init(c, f) {
+    musique: { titre: "Musique", sous: "lecture en cours et playlists", l: 560, h: 680, init(c, f) {
       const pochette = html("div", { class: "grande", "aria-hidden": "true" });
       const titre = html("strong", { texte: "Rien en lecture" }), artiste = html("div", { class: "artiste" });
       const barre = html("i"), debut = html("span", { texte: "" }), fin = html("span", { texte: "" });
@@ -793,13 +856,16 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
       const note = html("div", { class: "legende-f" });
       c.append(html("div", { class: "lecteur" }, [pochette, html("div", {}, [titre, artiste, html("div", { class: "progression" }, [barre]), html("div", { class: "temps-m" }, [debut, fin])])]),
                html("div", { class: "commandes-m" }, [prec, jouer, suiv]), note);
-      let spotify = null;
+      let spotify = null, local = null;          // local : lecture mpv (titre, piste_id, miniature)
       const mmss = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
       async function charger() {
         try {
           const r = await (await fetch("/api/spotify")).json();
           spotify = r.ok && r.configure && r.lecture ? r.lecture : null;
         } catch (e) { spotify = null; }
+        if (!spotify && S.lecture) {
+          try { const r = await (await fetch("/api/lecteur")).json(); local = r.ok ? r.lecture : null; } catch (e) { local = null; }
+        } else local = null;
         if (spotify) {
           titre.textContent = spotify.titre || "—"; artiste.textContent = spotify.artistes || "";
           pochette.style.backgroundImage = spotify.image ? `url("${spotify.image}")` : "";
@@ -807,18 +873,155 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
           debut.textContent = mmss(spotify.progression_ms || 0); fin.textContent = mmss(spotify.duree_ms || 0);
           jouer.textContent = spotify.en_cours ? "❚❚" : "▶"; note.textContent = "Spotify";
         } else if (S.lecture) {
-          titre.textContent = S.lecture.titre; artiste.textContent = "lecteur local"; pochette.style.backgroundImage = "";
+          titre.textContent = (local && local.titre) || S.lecture.titre;
+          artiste.textContent = local && local.playlist_nom ? `playlist ${local.playlist_nom}` : "lecteur local";
+          pochette.style.backgroundImage = local && local.miniature ? `url("${local.miniature}")` : "";
           barre.style.width = "0"; debut.textContent = fin.textContent = ""; jouer.textContent = S.lecture.pause ? "▶" : "❚❚"; note.textContent = "Lecteur local (mpv)";
-        } else { titre.textContent = "Rien en lecture"; artiste.textContent = "Dis « joue… » à Jarvis"; note.textContent = ""; }
+        } else { titre.textContent = "Rien en lecture"; artiste.textContent = "Dis « joue… » à Jarvis"; note.textContent = ""; pochette.style.backgroundImage = ""; }
+        marquerEnCours();
       }
       async function commande(action) {
         try {
           if (spotify) await poster("/api/spotify", { action: action === "basculer" ? (spotify.en_cours ? "pause" : "reprendre") : action });
-          else if (S.lecture) await poster("/api/lecteur", { action: action === "basculer" ? (S.lecture.pause ? "reprendre" : "pause") : action === "suivant" ? "suivant" : "pause" });
+          else if (S.lecture) await poster("/api/lecteur", { action: action === "basculer" ? (S.lecture.pause ? "reprendre" : "pause") : action === "suivant" ? "suivant" : "precedent" });
         } catch (e) { toast(e.message); }
         setTimeout(charger, 600);
       }
       prec.onclick = () => commande("precedent"); jouer.onclick = () => commande("basculer"); suiv.onclick = () => commande("suivant");
+
+      // Bibliotheque : une carte par playlist (mosaique des pochettes) ; un clic ouvre son
+      // contenu, ou chaque titre se lance seul. Spotify (si configure) et playlists mpv.
+      const vue = html("div", { class: "biblio" }); c.append(vue);
+      let bibliotheque = [], ouverte = null;
+      const vignette = (src, classe = "") => {
+        if (!src) return html("i", { class: classe, "aria-hidden": "true" });
+        const img = html("img", { src, alt: "", loading: "lazy", class: classe });
+        img.onerror = () => img.replaceWith(html("i", { class: classe, "aria-hidden": "true" }));
+        return img;
+      };
+      const mosaique = srcs => {
+        const m = html("div", { class: "mosaique" + (srcs.length >= 4 ? " quatre" : ""), "aria-hidden": "true" });
+        m.append(...(srcs.length >= 4 ? srcs.slice(0, 4) : srcs.slice(0, 1)).map(s => vignette(s)));
+        return m;
+      };
+      const miniLocale = (pl, t) => `/api/lecteur/miniature?playlist=${encodeURIComponent(pl.id)}&piste=${t.id}`;
+      async function lancer(pl, piste) {
+        try {
+          if (pl.source === "spotify") await poster("/api/spotify", piste ? { action: "playlist", playlist_id: pl.id, valeur: piste.uri } : { action: "playlist", playlist_id: pl.id });
+          else await poster("/api/lecteur", piste ? { action: "lire_piste", playlist_id: pl.id, piste_id: piste.id } : { action: "lire_playlist", playlist_id: pl.id });
+          toast(`Lecture : ${piste ? piste.titre : pl.nom}`);
+        } catch (e) { toast(e.message); }
+        setTimeout(charger, 1200);
+      }
+      // bouton a deux temps (supprimer, retirer) : un premier appui arme, le second agit
+      function aDeuxTemps(bouton, texteArme, action) {
+        const texte = bouton.textContent; let minuteur = null;
+        bouton.onclick = async e => {
+          e.stopPropagation();
+          if (!minuteur) {
+            bouton.textContent = texteArme; bouton.classList.add("arme");
+            minuteur = setTimeout(() => { minuteur = null; bouton.textContent = texte; bouton.classList.remove("arme"); }, 3000);
+            return;
+          }
+          clearTimeout(minuteur); minuteur = null; await action();
+        };
+      }
+      const mpv = async (donnees, rouvrir) => {
+        try { toast((await poster("/api/lecteur", donnees)).message); await chargerPlaylists(rouvrir); return true; }
+        catch (e) { toast(e.message); return false; }
+      };
+      // champ + bouton ; Entree valide aussi (clavier physique ou virtuel)
+      function saisieAvecBouton(indice, libelle, valider) {
+        const entree = html("input", { class: "clavier-v", type: "text", placeholder: indice, maxlength: "300" });
+        const bouton = html("button", { type: "button", class: "lire-pl", texte: libelle });
+        const agir = async () => { const v = entree.value.trim(); if (!v) { entree.focus(); return; } if (await valider(v)) entree.value = ""; };
+        bouton.onclick = agir;
+        entree.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); agir(); } });
+        return html("div", { class: "ajout-pl" }, [entree, bouton]);
+      }
+      function afficherBibliotheque() {
+        ouverte = null;
+        const groupes = [["spotify", "Spotify"], ["local", "Playlists locales"]].map(([src, nom]) => {
+          const pls = bibliotheque.filter(p => p.source === src); if (!pls.length) return null;
+          return html("section", {}, [html("h4", { texte: nom }), html("div", { class: "cartes-pl" }, pls.map(pl => {
+            const b = html("button", { type: "button", class: "carte-pl", title: `Voir ${pl.nom}` }, [
+              mosaique(pl.couvertures), html("b", { texte: pl.nom }), html("small", { texte: pl.detail })]);
+            b.onclick = () => ouvrirPlaylist(pl);
+            return b;
+          }))]);
+        }).filter(Boolean);
+        if (!groupes.length) groupes.push(html("p", { class: "legende-f", texte: "Aucune playlist pour l'instant : crée la première ci-dessous." }));
+        groupes.push(html("section", {}, [html("h4", { texte: "Créer une playlist" }),
+          saisieAvecBouton("Ex. Détente, sport…", "Créer", nom => mpv({ action: "creer_playlist", nom: nom.slice(0, 60) }))]));
+        vue.replaceChildren(...groupes);
+      }
+      async function ouvrirPlaylist(pl) {
+        ouverte = pl;
+        const retour = html("button", { type: "button", class: "retour-pl", texte: "‹ Bibliothèque" }); retour.onclick = afficherBibliotheque;
+        const toutLire = html("button", { type: "button", class: "lire-pl", texte: "▶ Tout lire" }); toutLire.onclick = () => lancer(pl);
+        const actions = [toutLire];
+        const outils = [];
+        if (pl.source === "local") {
+          const enCours = html("button", { type: "button", class: "action-pl", texte: "+ Titre en cours" });
+          enCours.onclick = () => mpv({ action: "ajouter_en_cours", playlist_id: pl.id }, pl.id);
+          const supprimer = html("button", { type: "button", class: "action-pl danger", texte: "Supprimer" });
+          aDeuxTemps(supprimer, "Confirmer ?", () => mpv({ action: "supprimer_playlist", playlist_id: pl.id }));
+          actions.push(enCours, supprimer);
+          outils.push(saisieAvecBouton("Titre, artiste ou recherche YouTube", "Ajouter",
+            recherche => mpv({ action: "ajouter_piste", playlist_id: pl.id, recherche }, pl.id)));
+        }
+        const liste = html("ol", { class: "pistes-pl" }, [html("li", { class: "legende-f", texte: "Chargement…" })]);
+        vue.replaceChildren(retour, html("div", { class: "entete-pl" }, [mosaique(pl.couvertures),
+          html("div", {}, [html("b", { texte: pl.nom }), html("small", { texte: pl.detail }), html("div", { class: "actions-pl" }, actions)])]),
+          ...outils, liste);
+        let pistes = pl.pistes;
+        if (pl.source === "spotify" && !pistes) {
+          try { const r = await (await fetch(`/api/spotify?pistes=${encodeURIComponent(pl.id)}`)).json(); pistes = pl.pistes = r.ok ? r.pistes : []; if (!r.ok) toast(r.message || "Contenu Spotify indisponible."); }
+          catch (e) { pistes = []; }
+        }
+        if (ouverte !== pl) return;
+        liste.replaceChildren(...(pistes.length ? pistes.map((t, i) => {
+          const b = html("button", { type: "button", title: `Lire ${t.titre}` }, [
+            html("span", { class: "num", texte: String(i + 1) }),
+            vignette(pl.source === "spotify" ? t.image : miniLocale(pl, t)),
+            html("span", { class: "titre-p" }, [html("b", { texte: t.titre }),
+              t.artistes ? html("small", { texte: t.artistes }) : t.recherche && t.recherche !== t.titre ? html("small", { texte: t.recherche }) : ""]),
+            t.duree_ms ? html("small", { class: "duree", texte: mmss(t.duree_ms) }) : ""]);
+          b.dataset.piste = t.id || t.uri; b.onclick = () => lancer(pl, t);
+          const ligne = [b];
+          if (pl.source === "local") {
+            const retirer = html("button", { type: "button", class: "retirer-p", title: `Retirer ${t.titre}`, "aria-label": `Retirer ${t.titre}`, texte: "×" });
+            aDeuxTemps(retirer, "Retirer ?", () => mpv({ action: "supprimer_piste", playlist_id: pl.id, piste_id: t.id }, pl.id));
+            ligne.push(retirer);
+          }
+          return html("li", {}, ligne);
+        }) : [html("li", { class: "legende-f", texte: "Cette playlist est vide : ajoute un titre ci-dessus." })]));
+        marquerEnCours();
+      }
+      function marquerEnCours() {
+        const id = local && local.playlist_id === (ouverte && ouverte.id) ? local.piste_id : null;
+        vue.querySelectorAll(".pistes-pl button[data-piste]").forEach(b => b.classList.toggle("en-cours", Boolean(id) && b.dataset.piste === id));
+      }
+      async function chargerPlaylists(rouvrir) {
+        const liste = [];
+        try {
+          const r = await (await fetch("/api/spotify?playlists=1")).json();
+          (r.ok && r.playlists ? r.playlists : []).forEach(p => liste.push({ source: "spotify", id: p.id, nom: p.name, couvertures: p.image ? [p.image] : [], detail: "Spotify", pistes: null }));
+        } catch (e) {}
+        try {
+          const r = await (await fetch("/api/lecteur")).json();
+          (r.ok && r.playlists ? r.playlists : []).forEach(p => {
+            const pl = { source: "local", id: p.id, nom: p.nom, pistes: p.pistes || [] };
+            pl.detail = `${pl.pistes.length} titre${pl.pistes.length > 1 ? "s" : ""}`;
+            pl.couvertures = pl.pistes.slice(0, 4).map(t => miniLocale(pl, t));
+            liste.push(pl);
+          });
+        } catch (e) {}
+        bibliotheque = liste;
+        const cible = rouvrir && liste.find(p => p.id === rouvrir);
+        if (cible) ouvrirPlaylist(cible); else afficherBibliotheque();
+      }
+      chargerPlaylists();
       majMusique = charger; charger();
       const minuteur = setInterval(charger, 4000);
       f._arret = () => { clearInterval(minuteur); majMusique = null; };
@@ -827,21 +1030,32 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   function premierPlan(f) { f.style.zIndex = ++zSuivant; ouvertes.forEach(x => x.classList.toggle("premier", x === f)); }
   function ouvrirFenetre(type) {
     const def = FENETRES[type]; if (!def) return;
-    if (ouvertes.has(type)) { premierPlan(ouvertes.get(type)); return; }
+    if (ouvertes.has(type)) {
+      const f = ouvertes.get(type);
+      if (f.classList.contains("reduite")) f.querySelector('[aria-label="Réduire"]').click();   // la rouvrir
+      premierPlan(f); return;
+    }
     const fermer = html("button", { type: "button", "aria-label": "Fermer", texte: "×" });
-    const barre = html("div", { class: "barre" }, [html("b", { texte: def.titre }), html("span", { texte: def.sous }), fermer]);
+    const reduire = html("button", { type: "button", "aria-label": "Réduire", "aria-expanded": "true", texte: "–" });
+    const barre = html("div", { class: "barre" }, [html("b", { texte: def.titre }), html("span", { texte: def.sous }), reduire, fermer]);
     const contenu = html("div", { class: "contenu" });
     const f = html("section", { class: "fenetre", role: "dialog", "aria-label": def.titre }, [barre, contenu]);
-    const largeur = Math.min(def.l, innerWidth - 32), hauteur = Math.min(def.h, innerHeight - 40);
+    // a droite du reacteur, en cascade : l'anneau de commandes reste accessible
+    const libre = innerWidth - $("reacteur").getBoundingClientRect().right - 24;
+    const largeur = Math.min(def.l, innerWidth - 32, Math.max(520, libre)), hauteur = Math.min(def.h, innerHeight - 40);
     f.style.width = largeur + "px"; f.style.height = hauteur + "px";
-    f.style.left = Math.max(16, Math.min(innerWidth - largeur - 16, innerWidth / 2 - largeur / 2 + (cascade % 5) * 34 - 60)) + "px";
-    f.style.top = Math.max(16, Math.min(innerHeight - hauteur - 16, 70 + (cascade % 5) * 30)) + "px";
+    f.style.left = Math.max(16, innerWidth - largeur - 16) + "px";
+    f.style.top = Math.max(16, Math.min(innerHeight - hauteur - 16, 64 + (cascade % 5) * 34)) + "px";
+    reduire.addEventListener("click", () => {
+      const reduite = f.classList.toggle("reduite");
+      reduire.setAttribute("aria-expanded", String(!reduite)); reduire.textContent = reduite ? "+" : "–";
+    });
     cascade++;
     couche.append(f); ouvertes.set(type, f); premierPlan(f);
     document.querySelectorAll(`.dock [data-fenetre="${type}"]`).forEach(b => b.classList.add("ouverte"));
     fermer.addEventListener("click", () => fermerFenetre(type));
     f.addEventListener("pointerdown", () => premierPlan(f));
-    barre.addEventListener("pointerdown", e => { if (!e.target.closest("button") && !doigtsActifs) commencerGlisse(f, e.clientX, e.clientY, e.pointerId, barre); });
+    barre.addEventListener("pointerdown", e => { if (!e.target.closest("button")) commencerGlisse(f, e.clientX, e.clientY, e.pointerId, barre); });
     def.init(contenu, f);
   }
   function fermerFenetre(type) {
@@ -862,8 +1076,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     f.style.top = Math.max(0, Math.min(innerHeight - 40, y - glisse.dy)) + "px";
   }
   function finirGlisse() { glisse?.f.classList.remove("glisse"); glisse = null; }
-  addEventListener("pointermove", e => { if (glisse && !doigtsActifs) deplacerGlisse(e.clientX, e.clientY); });
-  addEventListener("pointerup", () => { if (!doigtsActifs) finirGlisse(); });
+  addEventListener("pointermove", e => { if (glisse && glisseMain < 0) deplacerGlisse(e.clientX, e.clientY); });
+  addEventListener("pointerup", () => { if (glisseMain < 0) finirGlisse(); });   // la souris ne lache pas une fenetre tenue par un doigt
   document.addEventListener("click", e => { const b = e.target.closest("[data-fenetre]"); if (b) ouvrirFenetre(b.dataset.fenetre); });
 
   /* ---------------------------------------------------------- clavier virtuel (forme de reference) */
@@ -928,10 +1142,12 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     clav.querySelectorAll(".k:not(.f)").forEach(g => { const v = g.dataset.v; if (/^[a-zéèàç]$/.test(v)) g.querySelector("text").textContent = majuscule ? v.toUpperCase() : v; });
     clav.querySelector('[data-v="maj"]').classList.toggle("verrou", majuscule);
     clav.querySelector('[data-v="chiffres"]').classList.toggle("verrou", chiffres);
-    texteEcran.textContent = champ.value ? champ.value.slice(-26) : "";
+    texteEcran.textContent = saisie.value ? saisie.value.slice(-26) : "";
   }
   function memoriser() { annuler.push(champ.value); if (annuler.length > 50) annuler.shift(); retablir.length = 0; }
   async function appuyer(v, g) {
+    if (!saisie.isConnected) saisie = champPrincipal;
+    const champ = saisie;                // zone de texte du bas ou champ d'une fenetre
     if (g) { g.classList.add("appui"); setTimeout(() => g.classList.remove("appui"), 140); }
     const pos = champ.selectionStart ?? champ.value.length, fin = champ.selectionEnd ?? pos, sel = champ.value.slice(pos, fin);
     const avant = champ.value.slice(0, pos), apres = champ.value.slice(fin);
@@ -964,6 +1180,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
       case "joindre": $("fichiers").click(); break;
       case "fermer": fermerClavier(); return;
       case "entree": {
+        if (champ !== champPrincipal) { champ.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); break; }
         const texte = champ.value;
         if (texte.trim() && await envoyerMessage(texte)) { dernierEnvoi = texte.trim(); memoriser(); placer("", 0); }
         break;
@@ -975,6 +1192,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
   function ouvrirClavier() { if (fenetreClavier.hidden) { fenetreClavier.hidden = false; rafraichirClavier(); } }
   function fermerClavier() { fenetreClavier.hidden = true; bulle.hidden = true; }
   champ.addEventListener("pointerdown", ouvrirClavier);
+  // les champs .clavier-v des fenetres (nom de playlist, recherche) ouvrent aussi le clavier
+  document.addEventListener("focusin", e => { if (e.target === champ || e.target.matches?.("input.clavier-v")) { saisie = e.target; rafraichirClavier(); } });
+  document.addEventListener("pointerdown", e => { if (e.target.matches?.("input.clavier-v")) { saisie = e.target; ouvrirClavier(); } });
   champ.addEventListener("input", rafraichirClavier);
   $("fermerClavier").addEventListener("click", fermerClavier);
   const bulle = html("div", { class: "bulle" }); bulle.hidden = true; document.body.append(bulle);
@@ -983,65 +1203,213 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     const r = g.getBoundingClientRect(); bulle.textContent = g.querySelector("text").textContent;
     bulle.style.left = (r.left + r.width / 2) + "px"; bulle.style.top = r.top + "px"; bulle.hidden = false;
   }
-  clav.addEventListener("pointerover", e => { if (!doigtsActifs) montrerBulle(e.target.closest(".k")); });
-  clav.addEventListener("pointerleave", () => { if (!doigtsActifs) bulle.hidden = true; });
+  clav.addEventListener("pointerover", e => { if (!modeDoigts) montrerBulle(e.target.closest(".k")); });
+  clav.addEventListener("pointerleave", () => { if (!modeDoigts) bulle.hidden = true; });
   clav.addEventListener("pointerdown", e => {
-    if (doigtsActifs) return;
-    const g = e.target.closest(".k"); if (g) { e.preventDefault(); appuyer(g.dataset.v, g); champ.focus({ preventScroll: true }); }
+    const g = e.target.closest(".k"); if (g) { e.preventDefault(); appuyer(g.dataset.v, g); if (saisie.isConnected) saisie.focus({ preventScroll: true }); else saisie = champ; }
   });
 
-  /* ---------------------------------------------------------- doigts (simulation souris) */
-  // La souris joue l'index ; le clic, le pincement. Le suivi des vraies mains par la
-  // webcam (core/gestes.py) alimentera la meme fonction placerIndex().
+  /* ---------------------------------------------------------- doigts : webcam */
+  // Le bouton « Doigts » allume la webcam (tracker local isole, core/gestes.py). Un
+  // cercle suit chaque bout de doigt detecte (2 mains au plus) ; sans main devant la
+  // camera, rien n'est affiche. Le viseur (entre pouce et index) vise ; pincer puis
+  // relacher clique ; pincer et tenir sur la barre d'une fenetre la deplace, dans le
+  // vide fait defiler la liste dessous.
   const calque = $("doigts"), boutonDoigts = $("modeDoigts"), attente = $("attente"), attenteArc = $("attenteArc");
-  const decalages = [[-58, 26], [-30, -48], [0, -64], [24, -56], [48, -36]];
-  const doigts = decalages.map((_, i) => { const d = html("div", { class: "doigt" + (i === 2 ? " index" : "") }); calque.append(d); return d; });
-  let doigtsActifs = false, cible = [innerWidth / 2, innerHeight / 2], lisse = [...cible], survol = null, debutAttente = 0, dernierPincement = -1e9, pinceTenu = false;
+  const cercles = Array.from({ length: 10 }, (_, i) => { const d = html("div", { class: "doigt" + (i % 5 === 1 ? " index" : "") }); d.hidden = true; calque.append(d); return d; });
+  // Un viseur par main, entre le pouce et l'index : son disque grossit a mesure que les
+  // doigts se rapprochent, on voit venir le clic. Il s'accroche au bouton vise.
+  const viseurs = [0, 1].map(() => { const v = html("div", { class: "viseur" }, [html("i")]); v.hidden = true; calque.append(v); return v; });
+  let modeDoigts = null;                // null | "webcam"
+  let mainsCibles = [null, null], mainsLisses = [null, null], derniereReception = 0, receptionVue = false, dernierPincement = -1e9;
+  const appuis = [null, null], survols = [null, null];
+  let debutAttente = 0, glisseMain = -1, tPrecedent = 0;
+  // le vrai clic qui suivrait un pincement n'agit pas une seconde fois
   addEventListener("click", e => {
-    if (e.isTrusted && (doigtsActifs || performance.now() - dernierPincement < 400)) { e.preventDefault(); e.stopPropagation(); }
+    if (e.isTrusted && performance.now() - dernierPincement < 400) { e.preventDefault(); e.stopPropagation(); }
   }, true);
+
   boutonDoigts.addEventListener("click", basculerDoigts);
-  function basculerDoigts() {
-    doigtsActifs = !doigtsActifs;
-    boutonDoigts.setAttribute("aria-pressed", doigtsActifs); calque.hidden = !doigtsActifs;
-    document.body.style.cursor = doigtsActifs ? "none" : "";
-    if (doigtsActifs) { toast("Mode doigts : l'index pointe, le pincement clique. Garde l'index sur la zone de texte pour ouvrir le clavier."); requestAnimationFrame(suivre); }
-    else { attente.hidden = true; survol?.classList.remove("survol"); survol = null; bulle.hidden = true; finirGlisse(); }
+  async function basculerDoigts() {
+    if (modeDoigts) { arreterDoigts(); return; }
+    boutonDoigts.setAttribute("aria-pressed", "true");
+    try {
+      const r = await poster("/api/controle", { action: "doigts", valeur: true });
+      modeDoigts = "webcam"; receptionVue = false; derniereReception = performance.now(); tPrecedent = 0;
+      toast(r.message || "Webcam allumée : montre tes mains.");
+      calque.hidden = false; requestAnimationFrame(boucleDoigts);
+      setTimeout(() => {
+        if (modeDoigts === "webcam" && !receptionVue)
+          toast("Je ne vois aucune main pour l'instant. Place-les face à la caméra ; si rien ne vient, une autre application utilise peut-être la webcam.");
+      }, 6000);
+    } catch (e) {
+      boutonDoigts.setAttribute("aria-pressed", "false");
+      toast(e.message || "Impossible d'allumer la webcam.");
+    }
   }
-  addEventListener("pointermove", e => { cible = [e.clientX, e.clientY]; });
-  function suivre(t) {
-    if (!doigtsActifs) return;
-    lisse[0] += (cible[0] - lisse[0]) * .35; lisse[1] += (cible[1] - lisse[1]) * .35;
-    doigts.forEach((d, i) => {
-      const [dx, dy] = decalages[i], tremble = i === 2 ? 0 : Math.sin(t / 500 + i) * 2, serre = pinceTenu && (i === 0 || i === 2) ? .35 : 1;
-      d.style.left = (lisse[0] + (dx - decalages[2][0]) * serre + tremble) + "px";
-      d.style.top = (lisse[1] + (dy - decalages[2][1]) * serre + tremble) + "px";
+  function arreterDoigts() {
+    if (modeDoigts) poster("/api/controle", { action: "doigts", valeur: false }).catch(() => {});
+    modeDoigts = null; boutonDoigts.setAttribute("aria-pressed", "false");
+    calque.hidden = true; attente.hidden = true; cercles.forEach(d => { d.hidden = true; }); viseurs.forEach(v => { v.hidden = true; });
+    survols.forEach((s, i) => { s?.classList.remove("survol"); survols[i] = null; });
+    appuis[0] = appuis[1] = null; bulle.hidden = true; finirGlisse(); glisseMain = -1;
+    mainsCibles = [null, null]; mainsLisses = [null, null];
+  }
+  function recevoirMains(liste) {
+    if (modeDoigts !== "webcam" || !Array.isArray(liste)) return;
+    receptionVue = receptionVue || liste.length > 0; derniereReception = performance.now();
+    const px = ([x, y]) => [x * innerWidth, y * innerHeight];
+    mainsCibles = [null, null];
+    liste.forEach((m, i) => {
+      mainsCibles[m.cote === 0 || m.cote === 1 ? m.cote : i] =
+        { doigts: m.doigts.map(px), visee: px(m.visee || m.doigts[1]), force: Number(m.force) || 0, pince: Boolean(m.pince) };
     });
-    if (glisse) deplacerGlisse(lisse[0], lisse[1]);
-    const sous = document.elementFromPoint(lisse[0], lisse[1]);
-    const k = sous && (sous.closest("#clavierSvg .k") || sous.closest(".commande:not(.lecture)"));
-    if (k !== survol) { survol?.classList.remove("survol"); k?.classList.add("survol"); survol = k; montrerBulle(k && k.matches(".k") ? k : null); }
-    if (sous === champ && fenetreClavier.hidden) {
-      debutAttente ||= t; const p = Math.min(1, (t - debutAttente) / 500);
-      attente.hidden = false; attente.style.left = lisse[0] + "px"; attente.style.top = lisse[1] + "px";
+  }
+  function mainsCourantes(dt) {
+    if (performance.now() - derniereReception > 450) mainsCibles = [null, null];   // mains sorties
+    // le tracker lisse deja ; ici on glisse seulement d'une image camera a la suivante
+    const k = 1 - Math.exp(-dt / 40), suivre = (a, b) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    mainsLisses = mainsCibles.map((m, h) => {
+      const a = mainsLisses[h];
+      if (!m) return null;
+      if (!a) return { ...m };
+      return { pince: m.pince, force: m.force, visee: suivre(a.visee, m.visee), doigts: m.doigts.map((p, f) => suivre(a.doigts[f], p)) };
+    });
+    return mainsLisses;
+  }
+  const CLIQUABLE = "#clavierSvg .k, .commande:not(.lecture), button, a[href], input, textarea, select, [role=button], .barre";
+  function cibleEn(x, y) {
+    const sous = document.elementFromPoint(x, y);
+    return sous && !calque.contains(sous) ? sous.closest(CLIQUABLE) : null;
+  }
+  // Cible aimantee : gardee tant que le viseur reste a 10 px de son bord (pas de
+  // clignotement entre deux touches), et cherchee autour quand il tombe entre deux.
+  function cibleAimantee(h, p) {
+    const avant = survols[h];
+    if (avant && avant.isConnected) {
+      const r = avant.getBoundingClientRect();
+      if (p[0] > r.left - 10 && p[0] < r.right + 10 && p[1] > r.top - 10 && p[1] < r.bottom + 10) {
+        const ici = cibleEn(p[0], p[1]);
+        if (!ici || ici === avant || avant.contains(ici)) return avant;
+      }
+    }
+    const ici = cibleEn(p[0], p[1]); if (ici) return ici;
+    for (const rayon of [12, 24]) for (let a = 0; a < 8; a++) {
+      const c = cibleEn(p[0] + rayon * Math.cos(a * Math.PI / 4), p[1] + rayon * Math.sin(a * Math.PI / 4));
+      if (c) return c;
+    }
+    return null;
+  }
+  function presser(h, brut) {
+    const p = brut.visee;                 // position d'avant le pincement, figee par le tracker
+    const cible = cibleAimantee(h, p);
+    appuis[h] = { cible, x: p[0], y: p[1], defile: null };
+    if (cible && cible.matches(".barre")) {          // tenir la barre : deplacer la fenetre
+      const f = cible.closest(".fenetre"); premierPlan(f); commencerGlisse(f, p[0], p[1]); glisseMain = h; appuis[h].cible = null; return;
+    }
+    const cadre = document.elementFromPoint(p[0], p[1]);
+    if (!cible && cadre && cadre.tagName === "IFRAME") {
+      // Dans une fenetre (CAO, schemas, images...) : un pincement bref y clique ; sur la
+      // CAO, pincer-glisser tourne la piece et deux mains pincees l'eclatent.
+      appuis[h].iframe = cadre; appuis[h].px = p[0]; appuis[h].py = p[1]; appuis[h].bouge = 0;
+      appuis[h].cad = /^\/cad\b/.test(cadre.getAttribute("src") || "");
+      return;
+    }
+    if (!cible) {                                    // tenir dans le vide : faire defiler la liste dessous
+      let zone = document.elementFromPoint(p[0], p[1]);
+      while (zone && zone !== document.body && !(zone.scrollHeight > zone.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(zone).overflowY))) zone = zone.parentElement;
+      if (zone && zone !== document.body) appuis[h].defile = { zone, haut: zone.scrollTop };
+    }
+  }
+  function relacher(h, m) {
+    const a = appuis[h]; appuis[h] = null;
+    if (glisseMain === h) { finirGlisse(); glisseMain = -1; return; }
+    if (a && a.iframe && m && a.bouge < 14) { cliquerDansCadre(a.iframe, a.x, a.y, h); return; }
+    if (!a || !a.cible || !m) return;                // main perdue en plein pincement : rien
+    // clic au relache, comme sur un ecran tactile ; sorti du bouton, il s'annule
+    if (cibleAimantee(h, m.visee) !== a.cible && Math.hypot(m.visee[0] - a.x, m.visee[1] - a.y) > 40) return;
+    cliquer(h, a.cible);
+  }
+  // clic transmis dans une fenetre de la meme origine (boutons de la CAO, des schemas...)
+  function cliquerDansCadre(cadre, x, y, h) {
+    try {
+      const r = cadre.getBoundingClientRect(), doc = cadre.contentDocument;
+      const el = doc && doc.elementFromPoint(x - r.left, y - r.top);
+      const cible = el && (el.closest("button, a[href], input, select, [role=button], label") || el);
+      if (!cible) return;
+      dernierPincement = performance.now();
+      viseurs[h].classList.remove("clic"); void viseurs[h].offsetWidth; viseurs[h].classList.add("clic");
+      if (cible.matches("input[type=range]")) return;              // un curseur se regle en glissant
+      cible.focus?.({ preventScroll: true }); cible.click?.();
+    } catch (e) { /* fenetre d'une autre origine : rien */ }
+  }
+  function gesteCad(cadre, message) {
+    try { cadre.contentWindow.postMessage({ type: "cad-geste", ...message }, location.origin); } catch (e) {}
+  }
+  function cliquer(h, cible) {
+    dernierPincement = performance.now();
+    cercles.slice(h * 5, h * 5 + 5).forEach(d => { d.classList.remove("pince"); void d.offsetWidth; d.classList.add("pince"); });
+    viseurs[h].classList.remove("clic"); void viseurs[h].offsetWidth; viseurs[h].classList.add("clic");
+    if (cible.matches("#clavierSvg .k")) { appuyer(cible.dataset.v, cible); return; }
+    if (cible === champ) { ouvrirClavier(); champ.focus({ preventScroll: true }); return; }
+    if (cible.matches(".commande")) { activerCommande(cible); return; }
+    if (cible.matches("input.clavier-v")) { saisie = cible; cible.focus({ preventScroll: true }); ouvrirClavier(); return; }
+    if (cible.matches("input, textarea, select")) { cible.focus({ preventScroll: true }); return; }
+    cible.click();
+  }
+  function boucleDoigts(t) {
+    if (!modeDoigts) return;
+    const mains = mainsCourantes(Math.min(100, t - (tPrecedent || t))); tPrecedent = t;
+    cercles.forEach((d, i) => {
+      const m = mains[Math.floor(i / 5)];
+      d.hidden = !m;
+      if (m) { const p = m.doigts[i % 5]; d.style.left = p[0] + "px"; d.style.top = p[1] + "px"; }
+    });
+    let surChamp = null;
+    for (let h = 0; h < 2; h++) {
+      const m = mains[h], v = viseurs[h], brut = mainsCibles[h], a = appuis[h];
+      if (!m) {
+        if (a) relacher(h, null);
+        v.hidden = true; survols[h]?.classList.remove("survol"); survols[h] = null; continue;
+      }
+      v.hidden = false; v.style.left = m.visee[0] + "px"; v.style.top = m.visee[1] + "px";
+      v.style.setProperty("--force", m.force.toFixed(2)); v.classList.toggle("presse", m.pince);
+      const cible = a ? a.cible : cibleAimantee(h, m.visee);      // pendant l'appui, la cible tient
+      if (cible !== survols[h]) { survols[h]?.classList.remove("survol"); cible?.classList.add("survol"); survols[h] = cible; }
+      v.classList.toggle("accroche", Boolean(cible));
+      if (cible === champ && !a) surChamp = m.visee;
+      if (brut.pince && !a) presser(h, brut);
+      else if (a && !brut.pince) relacher(h, m);
+      else if (a && glisseMain === h) deplacerGlisse(m.visee[0], m.visee[1]);
+      else if (a && a.defile) a.defile.zone.scrollTop = a.defile.haut - (m.visee[1] - a.y) * 1.5;
+      else if (a && a.iframe) {
+        a.bouge = Math.max(a.bouge, Math.hypot(m.visee[0] - a.x, m.visee[1] - a.y));
+        const autre = appuis[1 - h];
+        if (a.cad && autre && autre.iframe === a.iframe && mains[1 - h]) {
+          // deux mains pincees sur la CAO : s'ecarter eclate, se rapprocher rassemble
+          if (h === 0) {
+            const d = Math.hypot(m.visee[0] - mains[1].visee[0], m.visee[1] - mains[1].visee[1]);
+            if (a.ecart != null) gesteCad(a.iframe, { action: "eclater", delta: (d - a.ecart) / (innerWidth * 0.35) });
+            a.ecart = d; a.bouge = autre.bouge = 99;
+          }
+        } else if (a.cad && a.bouge >= 14) {
+          // une main : pincer-glisser fait tourner la piece
+          gesteCad(a.iframe, { action: "orbite", dx: (m.visee[0] - a.px) / innerWidth * Math.PI * 2.2,
+                                                 dy: (m.visee[1] - a.py) / innerHeight * Math.PI * 1.4 });
+        }
+        a.px = m.visee[0]; a.py = m.visee[1];
+      }
+    }
+    montrerBulle(survols.find(s => s && s.matches("#clavierSvg .k")) || null);
+    // viseur maintenu 0,6 s sur la zone de texte : le clavier s'ouvre
+    if (surChamp && fenetreClavier.hidden) {
+      debutAttente ||= t; const p = Math.min(1, (t - debutAttente) / 600);
+      attente.hidden = false; attente.style.left = surChamp[0] + "px"; attente.style.top = surChamp[1] + "px";
       attenteArc.setAttribute("stroke-dashoffset", (176 * (1 - p)).toFixed(1));
       if (p >= 1) { ouvrirClavier(); champ.focus({ preventScroll: true }); debutAttente = 0; attente.hidden = true; }
     } else { debutAttente = 0; attente.hidden = true; }
-    requestAnimationFrame(suivre);
+    requestAnimationFrame(boucleDoigts);
   }
-  addEventListener("pointerdown", e => {
-    if (!doigtsActifs) return;
-    e.preventDefault(); e.stopPropagation(); dernierPincement = performance.now(); pinceTenu = true;
-    doigts.forEach(d => { d.classList.remove("pince"); void d.offsetWidth; d.classList.add("pince"); });
-    const sous = document.elementFromPoint(lisse[0], lisse[1]); if (!sous) return;
-    const k = sous.closest("#clavierSvg .k"); if (k) { appuyer(k.dataset.v, k); return; }
-    if (sous === champ) { ouvrirClavier(); champ.focus({ preventScroll: true }); return; }
-    const c = sous.closest(".commande"); if (c) { activerCommande(c); return; }
-    const barre = sous.closest(".barre");
-    if (barre && !sous.closest("button")) { const f = barre.closest(".fenetre"); premierPlan(f); commencerGlisse(f, lisse[0], lisse[1]); return; }
-    const b = sous.closest("button"); if (b) b.click();
-  }, true);
-  addEventListener("pointerup", () => { pinceTenu = false; if (doigtsActifs) finirGlisse(); }, true);
 })();
 </script>
 </body>

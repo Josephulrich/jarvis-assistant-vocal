@@ -3,7 +3,10 @@
 Frontiere vie privee : ce process est le SEUL a voir l'image de la webcam. Aucune
 image n'est stockee, loggee ni transmise — seuls des *labels de gestes* ("poing",
 "mode_fenetres"...) partent vers Jarvis en loopback local (POST /api/gestes, avec
-un token). MediaPipe (nouvelle API Tasks) tourne en CPU (XNNPACK).
+un token) ; en mode doigts du HUD (conf mode="doigts"), seulement les 5 bouts de
+doigts normalises de chaque main, un viseur, la force du pincement et un
+booleen « pince ». MediaPipe (nouvelle API
+Tasks) tourne en CPU (XNNPACK).
 
 Lance par core/gestes.py (Jarvis 3.13). Config passee via l'env GESTES_CONF (JSON).
 Mode calibration : `--calibrate` (affiche la camera + landmarks + seuils reglables).
@@ -662,6 +665,204 @@ class MachineGestes:
         return resultat
 
 
+# ================================================== mode « doigts » du HUD
+#
+# Le HUD affiche un cercle par bout de doigt et un viseur par main ; le pincement
+# (pouce contre index) clique. Par main ne partent que 5 bouts de doigts, le viseur,
+# la force du pincement et un booleen « pince » : jamais l'image ni les 21 points.
+#
+# Stabilite : chaque point passe par un filtre One Euro (fort a l'arret, leger en
+# mouvement) ; le pincement se mesure en 3D, en metres, donc sans dependre de
+# l'orientation de la main ; le viseur se fige a sa position d'avant le pincement
+# pour que le clic tombe la ou l'on visait.
+
+BOUTS = (POUCE_TIP, INDEX_TIP, MAJEUR_TIP, ANN_TIP, AURIC_TIP)
+
+
+def _ecran(point, marge):
+    """Point camera -> [0, 1] du HUD : la zone centrale (hors marge) couvre tout l'ecran,
+    pour atteindre les bords sans sortir du cadre."""
+    marge = max(0.0, min(0.35, marge))
+    amplitude = max(0.1, 1.0 - 2.0 * marge)
+    return [round(max(0.0, min(1.0, (point[0] - marge) / amplitude)), 4),
+            round(max(0.0, min(1.0, (point[1] - marge) / amplitude)), 4)]
+
+
+def doigts_hud(lm, marge=0.10):
+    """Bouts des 5 doigts, ramenes a [0, 1]."""
+    return [_ecran(lm[b], marge) for b in BOUTS]
+
+
+def point_visee(lm):
+    """Milieu pouce-index : quand on pince, les deux bouts convergent vers lui, il ne
+    bouge presque pas (le bout de l'index, lui, plonge vers le pouce)."""
+    return ((lm[POUCE_TIP][0] + lm[INDEX_TIP][0]) / 2, (lm[POUCE_TIP][1] + lm[INDEX_TIP][1]) / 2)
+
+
+def distance_pincement(monde):
+    """Distance pouce-index en metres (hand_world_landmarks)."""
+    a, b = monde[POUCE_TIP], monde[INDEX_TIP]
+    return float(np.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3))))
+
+
+class FiltreEuro:
+    """Filtre One Euro (Casiez et al., 2012) : la frequence de coupure monte avec la
+    vitesse. Immobile, le tremblement disparait ; en mouvement, pas de retard."""
+
+    def __init__(self, coupure=1.0, beta=6.0, coupure_derivee=1.0):
+        self.coupure, self.beta, self.coupure_derivee = coupure, beta, coupure_derivee
+        self.x = None
+        self.dx = 0.0
+        self.t = None
+
+    @staticmethod
+    def _alpha(coupure, dt):
+        tau = 1.0 / (2 * np.pi * coupure)
+        return 1.0 / (1.0 + tau / dt)
+
+    def filtrer(self, x, t):
+        if self.x is None:
+            self.x, self.t, self.dx = x, t, 0.0
+            return x
+        dt = t - self.t
+        if dt <= 0:
+            return self.x
+        self.t = t
+        self.dx += self._alpha(self.coupure_derivee, dt) * ((x - self.x) / dt - self.dx)
+        self.x += self._alpha(self.coupure + self.beta * abs(self.dx), dt) * (x - self.x)
+        return self.x
+
+
+class Pincement:
+    """Pincement avec hysteresis : rapprocher sous `seuil` pour pincer, ecarter au-dessus
+    de `relache` pour relacher, et l'etat ne change qu'apres `images` mesures
+    concordantes (ni clic fantome en limite, ni double clic sur un tremblement)."""
+
+    def __init__(self, seuil=0.55, relache=None, images=1):
+        self.seuil = seuil
+        self.relache = relache if relache is not None else seuil * 1.35
+        self.images = max(1, int(images))
+        self.pince = False
+        self._concordantes = 0
+
+    def alimenter(self, mesure):
+        voulu = mesure < self.relache if self.pince else mesure <= self.seuil
+        if voulu == self.pince:
+            self._concordantes = 0
+        else:
+            self._concordantes += 1
+            if self._concordantes >= self.images:
+                self.pince, self._concordantes = voulu, 0
+        return self.pince
+
+    def force(self, mesure, ouvert):
+        """0 main ouverte -> 1 doigts au contact : le viseur montre l'approche du clic."""
+        return round(max(0.0, min(1.0, (ouvert - mesure) / max(1e-6, ouvert - self.seuil))), 3)
+
+
+class Visee:
+    """Viseur lisse d'une main. Au pincement, il revient ou il etait `retour` secondes
+    plus tot (avant que le geste ne tire la main) et s'y fige ; il ne se libere que si
+    la main se deplace franchement, pour glisser une fenetre."""
+
+    def __init__(self, retour=0.12, zone_morte=0.035, coupure=1.0, beta=6.0):
+        self.retour, self.zone_morte = retour, zone_morte
+        self.fx, self.fy = FiltreEuro(coupure, beta), FiltreEuro(coupure, beta)
+        self.historique = []
+        self.fige = None
+        self.libre = False
+
+    def alimenter(self, point, pince, t):
+        x, y = self.fx.filtrer(point[0], t), self.fy.filtrer(point[1], t)
+        self.historique = [p for p in self.historique if p[0] >= t - 0.5] + [(t, x, y)]
+        if not pince:
+            self.fige, self.libre = None, False
+            return x, y
+        if self.fige is None:
+            avant = next(p for p in self.historique if p[0] >= t - self.retour)
+            self.fige = (avant[1], avant[2])
+        if not self.libre and np.hypot(x - self.fige[0], y - self.fige[1]) > self.zone_morte:
+            self.libre = True
+        return (x, y) if self.libre else self.fige
+
+
+class MainSuivie:
+    """Etat filtre d'une main (une « place » : 0 ou 1)."""
+
+    def __init__(self, conf):
+        coupure = float(conf.get("doigts_lissage", 1.0))
+        beta = float(conf.get("doigts_reactivite", 6.0))
+        self.marge = float(conf.get("doigts_marge", 0.10))
+        self.visee = Visee(coupure=coupure, beta=beta)
+        self.bouts = [(FiltreEuro(coupure, beta), FiltreEuro(coupure, beta)) for _ in BOUTS]
+        # 3D (metres) si MediaPipe donne la main « monde » ; sinon rapport a la paume.
+        self.pincement_3d = Pincement(float(conf.get("doigts_pincement_cm", 3.0)) / 100,
+                                      float(conf.get("doigts_relache_cm", 4.5)) / 100, images=2)
+        seuil = float(conf.get("doigts_pincement", 0.55))
+        self.pincement_2d = Pincement(seuil, seuil * 1.35, images=2)
+        self.poignet = None
+        self.vue = -1e9
+
+    def alimenter(self, main, t):
+        lm, monde = main["lm"], main.get("monde")
+        if monde:
+            pincement, mesure, ouvert = self.pincement_3d, distance_pincement(monde), 0.09
+        else:
+            pincement, mesure, ouvert = self.pincement_2d, ratio_pincement(lm), 1.4
+        pince = pincement.alimenter(mesure)
+        doigts = [[round(fx.filtrer(p[0], t), 4), round(fy.filtrer(p[1], t), 4)]
+                  for (fx, fy), p in zip(self.bouts, doigts_hud(lm, self.marge))]
+        vx, vy = self.visee.alimenter(_ecran(point_visee(lm), self.marge), pince, t)
+        self.poignet, self.vue = lm[POIGNET], t
+        return {"doigts": doigts, "visee": [round(vx, 4), round(vy, 4)],
+                "force": 1.0 if pince else pincement.force(mesure, ouvert), "pince": pince}
+
+
+class SuiviMains:
+    """Garde chaque main a sa place d'une image a l'autre (par proximite du poignet,
+    puis main gauche/droite) : sans cela, deux mains qui s'echangent melangeraient
+    leurs filtres. Une place inoccupee plus de 0,3 s repart de zero."""
+
+    def __init__(self, conf):
+        self.conf = conf
+        self.places = [MainSuivie(conf), MainSuivie(conf)]
+
+    def _attribuer(self, mains, t):
+        actives = [i for i, p in enumerate(self.places) if p.poignet is not None and t - p.vue < 0.3]
+        if len(mains) == 1:
+            proches = sorted(actives, key=lambda i: _d(self.places[i].poignet, mains[0]["lm"][POIGNET]))
+            if proches and _d(self.places[proches[0]].poignet, mains[0]["lm"][POIGNET]) < 0.25:
+                return [proches[0]]
+            return [1 if mains[0].get("cote") == "Right" else 0]
+        if len(actives) == 1:                     # une main deja suivie, une nouvelle
+            a = actives[0]
+            proche = min((0, 1), key=lambda k: _d(self.places[a].poignet, mains[k]["lm"][POIGNET]))
+            return [a if k == proche else 1 - a for k in (0, 1)]
+        if len(actives) == 2:
+            direct = sum(_d(self.places[i].poignet, m["lm"][POIGNET]) for i, m in zip((0, 1), mains))
+            croise = sum(_d(self.places[i].poignet, m["lm"][POIGNET]) for i, m in zip((1, 0), mains))
+            return [0, 1] if direct <= croise else [1, 0]
+        cotes = [m.get("cote") for m in mains]
+        if set(cotes) == {"Left", "Right"}:
+            return [1 if c == "Right" else 0 for c in cotes]
+        return [0, 1] if mains[0]["lm"][POIGNET][0] <= mains[1]["lm"][POIGNET][0] else [1, 0]
+
+    def alimenter(self, mains, t):
+        mains = mains[:2]
+        for p in self.places:
+            if t - p.vue > 0.3:
+                p.__init__(self.conf)
+        charge = []
+        for place, main in zip(self._attribuer(mains, t), mains):
+            charge.append(dict(self.places[place].alimenter(main, t), cote=place))
+        return sorted(charge, key=lambda m: m["cote"])
+
+
+def mains_hud(mains, suivi, t):
+    """Charge utile du mode doigts pour les mains detectees a l'instant t."""
+    return suivi.alimenter(mains, t)
+
+
 # ==================================================================== I/O
 
 def _envoyer(url, token, geste):
@@ -681,9 +882,27 @@ def _envoyer_pointeur(url, token, evenement):
         pass
 
 
+def _envoyer_mains(session, url, token, mains):
+    """Envoie les bouts de doigts normalises (mode doigts du HUD), jamais l'image."""
+    try:
+        session.post(url, json={"mains": mains}, headers={"X-Gestes-Token": token}, timeout=0.25)
+    except Exception:
+        pass
+
+
 def _mains_np(res):
     """Extrait jusqu'à deux mains en listes de (x,y) normalisés."""
     return [[(p.x, p.y) for p in main] for main in (res.hand_landmarks or [])]
+
+
+def _mains_doigts(res):
+    """Mode doigts : points image, main « monde » en metres (pincement 3D) et cote."""
+    mondes = res.hand_world_landmarks or []
+    cotes = res.handedness or []
+    return [{"lm": [(p.x, p.y) for p in main],
+             "monde": [(p.x, p.y, p.z) for p in mondes[i]] if i < len(mondes) else None,
+             "cote": cotes[i][0].category_name if i < len(cotes) and cotes[i] else None}
+            for i, main in enumerate(res.hand_landmarks or [])]
 
 
 def boucle(conf, calibrer=False, demo=False):
@@ -712,6 +931,11 @@ def boucle(conf, calibrer=False, demo=False):
     fsm = MachineGestes(conf)
     periode = 1.0 / max(5, fps)
     historique_gestes = []
+    # Mode doigts du HUD : on suit les bouts de doigts au lieu de reconnaitre des gestes.
+    doigts = conf.get("mode") == "doigts" and not calibrer
+    suivi = SuiviMains(conf)
+    session = requests.Session()                 # connexion gardee : 24 envois par seconde
+    derniere_absence = 0.0
     print(f"[gestes] tracker demarre (device {device}, {fps} fps){' — CALIBRATION' if calibrer else ''}",
           file=sys.stderr)
 
@@ -727,6 +951,17 @@ def boucle(conf, calibrer=False, demo=False):
             image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
             res = landmarker.detect_for_video(image, int(t0 * 1000))
             mains = _mains_np(res)
+
+            if doigts:
+                if mains:
+                    _envoyer_mains(session, url, token, mains_hud(_mains_doigts(res), suivi, t0))
+                elif t0 - derniere_absence > 0.5:       # mains sorties : le dire, sans inonder
+                    derniere_absence = t0
+                    _envoyer_mains(session, url, token, [])
+                dt = time.time() - t0
+                if dt < periode:
+                    time.sleep(periode - dt)
+                continue
 
             geste = fsm.alimenter_plusieurs(mains, t0)
             if fsm.evenement_pointeur and (not calibrer or demo):
