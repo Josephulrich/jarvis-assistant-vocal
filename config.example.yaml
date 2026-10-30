@@ -122,6 +122,12 @@ interruption:                  # couper Jarvis a la voix ("stop", "attends", "ta
   seuil: 0.025                 # niveau minimum absolu de ta voix
   blocs: 5                     # blocs de 80 ms de parole continue avant de verifier (5 = 0,4 s)
 
+memoire:
+  # Conversations gardees EN LOCAL (donnees/episodes.jsonl, jamais versionne) pour
+  # « tu te souviens de... ». Effacement complet a la voix (« oublie nos conversations »).
+  episodes: true
+  episodes_jours: 90           # duree de conservation, puis purge automatique
+
 modules:
   # Modules personnels hors du coeur, desactives par defaut (voir core/modules.py) :
   #   contenu : instagram, loopstr, idees/scripts video, suivi de contenus, OBS, Discord

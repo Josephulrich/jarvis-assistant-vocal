@@ -261,6 +261,8 @@ _N3 = frozenset({
     "start_stream",
     # Ajouter un executable lance ensuite sans question : jamais « toujours ».
     "ajouter_app",
+    # Suppressions importantes et definitives de la memoire.
+    "projet_supprimer", "oublier_conversations",
 })
 
 
@@ -333,6 +335,8 @@ SOURCES_EXTERNES = frozenset({
     "get_events", "get_deadlines", "get_mentions_summary", "get_channel_summary",
     "instagram_resume", "capture_screen", "taches_hermes", "deleguer_a_hermes",
     "recall", "notes_du_jour", "factures_statut",
+    # Souvenirs et projets : peuvent contenir un texte venu d'ailleurs (page resumee).
+    "souvenirs", "projet_etat",
 })
 # Lectures sans effet : permises meme apres un contenu externe. Tout outil absent
 # de cette liste (y compris un outil ajoute plus tard) est confirme dans ce cas.

@@ -4,6 +4,8 @@ La memoire est structuree en preferences / people (proches) / projects / facts.
 Jarvis appelle remember automatiquement quand l'utilisateur exprime une
 preference, mentionne un proche ou parle d'un projet.
 """
+import json
+
 from core import memoire
 from core.registre import outil
 from core.util import sans_accents
@@ -67,8 +69,9 @@ def remember(categorie: str, contenu: str, cle: str = "") -> str:
 @outil(
     nom="recall",
     description="Cherche une information dans la memoire long terme (preferences, "
-                "proches, projets, faits). A utiliser quand l'utilisateur demande "
-                "'qu'est-ce que tu sais sur...', 'tu te souviens de...'.",
+                "proches, projets, faits) ET dans les conversations passees. A utiliser "
+                "quand l'utilisateur demande 'qu'est-ce que tu sais sur...', 'tu te "
+                "souviens de...', 'je t'avais dit quoi sur...'.",
     parametres={
         "type": "object",
         "properties": {
@@ -90,6 +93,22 @@ def recall(requete: str = "") -> str:
     for fait in m["facts"]:
         if not besoin or besoin in sans_accents(fait):
             trouves.append(fait)
+
+    # Le modele appelle souvent recall pour « tu te souviens… » : on cherche aussi dans
+    # les projets et les conversations passees (core/projets.py, core/episodes.py).
+    from core import episodes, projets
+    if besoin:
+        tous = projets.charger()
+        cle = projets.trouver(tous, requete)
+        if cle is None:
+            cle = next((k for k, p in tous.items()
+                        if besoin in sans_accents(json.dumps(p, ensure_ascii=False).lower())), None)
+        if cle is not None:
+            trouves.append("Projet " + projets.etat(cle))
+        if episodes.actif():
+            passes = episodes.chercher(requete, n=3)
+            if passes:
+                trouves.append("Echanges passes :\n" + episodes.formater(passes))
 
     if not trouves:
         return "Je n'ai rien la-dessus." if besoin else "Je ne retiens rien pour l'instant."

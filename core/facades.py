@@ -60,7 +60,15 @@ facade("applications", "Ouvre les applications, jeux et utilitaires du PC.", {
     "ajouter": "ajouter_app",
 })
 
-facade("focus", "Concentration et temps : mode focus, suivi du temps, minuteur.", {
+facade("projets", "Projets de l'utilisateur : avancement, decisions, etapes.", {
+    "noter": "projet_noter",
+    "etat": "projet_etat",
+    "lister": "projet_lister",
+    "etape_faite": "projet_etape_faite",
+    "supprimer": "projet_supprimer",
+})
+
+facade("focus","Concentration et temps : mode focus, suivi du temps, minuteur.", {
     "demarrer": "demarrer_mode_focus",
     "arreter": "arreter_mode_focus",
     "suivi_demarrer": "demarrer_suivi_temps",

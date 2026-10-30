@@ -296,6 +296,31 @@ class RepondreJarvisFluxTests(unittest.TestCase):
             texte = jarvis.repondre(historique)
         return texte, joues, dits
 
+    def test_reponse_vide_relancee_une_fois(self):
+        import jarvis
+        reponses = iter(["", "Les moteurs sont des 2306."])
+
+        class Modele(ProviderLLM):
+            nom = "Test"
+
+            def repondre(self, systeme, historique, outils):
+                return Reponse("end", [Bloc("text", text=next(reponses))])
+
+        joues = []
+        reglage = lambda c, d=None: True if c == "assistant.parole_en_flux" else d  # noqa: E731
+        with patch("core.llm.llm", return_value=Modele()), \
+                patch.object(jarvis, "_repondre_route_prioritaire_commune", return_value=None), \
+                patch.object(jarvis, "_hud"), \
+                patch.object(jarvis, "_preparer_parole", return_value=None), \
+                patch.object(jarvis, "_jouer_parole",
+                             side_effect=lambda t, a, i=True: joues.append(t)), \
+                patch.object(jarvis, "dire"), \
+                patch.object(jarvis.config, "reglage", side_effect=reglage):
+            jarvis._INTERRUPTION.clear()
+            texte = jarvis.repondre([{"role": "user", "content": "Et les moteurs ?"}])
+        self.assertEqual(texte, "Les moteurs sont des 2306.")
+        self.assertEqual(joues, ["Les moteurs sont des 2306."])
+
     def test_reponse_dite_une_seule_fois(self):
         texte, joues, dits = self._repondre("Il fait beau. Profite bien.")
         self.assertEqual(joues, ["Il fait beau.", "Profite bien."])

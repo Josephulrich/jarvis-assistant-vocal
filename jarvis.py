@@ -33,7 +33,8 @@ except Exception:
 import numpy as np
 import sounddevice as sd
 
-from core import config, diagnostic, honnetete, journal, memoire, personnalite, registre, voix, llm
+from core import (config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
+                  projets, registre, voix, llm)
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
 from core.interruption import Detecteur, ordre_arret, transcrire_interruption
@@ -201,7 +202,8 @@ def _refaire_systeme(memoire_courante):
         config.reglage("assistant.prenom_utilisateur", ""),
         config.reglage("assistant.createur", ""))
     SYSTEME_COURANT = (persona + "\n\n" + SYSTEME_BASE
-                       + memoire.texte_pour_systeme(memoire_courante))
+                       + memoire.texte_pour_systeme(memoire_courante)
+                       + projets.texte_pour_systeme())
 
 
 # ---------------------------------------------------------------- HUD (option)
@@ -632,7 +634,7 @@ def _executer_outils(blocs):
             "content": contenu,
         })
 
-        if nom in ("remember", "forget", "changer_personnalite"):
+        if nom in ("remember", "forget", "changer_personnalite") or nom.startswith("projet_"):
             _refaire_systeme(memoire.charger())
 
     return resultats
@@ -854,6 +856,10 @@ def repondre(historique, silencieux=False):
         datetime.datetime.now(), duree_session, absence)
     if not silencieux:
         systeme += "\n\n" + CONSIGNE_TRANSCRIPTION
+    # « Tu te souviens… », « la derniere fois… » : echanges passes retrouves (local).
+    souvenirs = episodes.contexte_pour(question)
+    if souvenirs:
+        systeme += "\n\n" + souvenirs
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
@@ -863,6 +869,7 @@ def repondre(historique, silencieux=False):
     debut_tour = time.monotonic()
     appels_outils = 0
     dernier_resultat = ""
+    relance_vide = False
     _CONTENU_EXTERNE_TOUR[0] = False
 
     def arreter_tour(texte):
@@ -986,6 +993,17 @@ def repondre(historique, silencieux=False):
             b.text for b in reponse.content if getattr(b, "type", None) == "text"
         ).strip()
         texte = nettoyer_reponse_vocale(texte)
+        if (not texte and not dernier_resultat and not relance_vide
+                and not _INTERRUPTION.is_set() and numero_tour < max_tours_outils):
+            # Un petit modele local rend parfois une reponse vide : une seule relance,
+            # plutot que « je n'ai pas reussi » d'emblee.
+            LOG.warning("reponse vide du modele : une relance")
+            relance_vide = True
+            if flux is not None:
+                flux.terminer()
+            systeme += ("\n\nTa reponse precedente etait vide. Reponds maintenant a la "
+                        "derniere question de l'utilisateur, en une ou deux phrases.")
+            continue
         # Jamais d'action annoncee sans outil execute ; reponse vide -> resultat reel.
         if not texte and dernier_resultat:
             texte = dernier_resultat
@@ -1464,6 +1482,17 @@ def _resoudre_confirmation_en_attente(reponse):
     return registre.executer_confirme(memoriser=decision == TOUJOURS)
 
 
+def _memoriser_echange(question, texte):
+    """Garde l'echange en memoire locale (core/episodes.py), sauf une confirmation en
+    attente : l'action n'a pas encore eu lieu."""
+    if registre.nom_en_attente() or not texte:
+        return
+    try:
+        episodes.ajouter(question, texte)
+    except Exception:
+        LOG.exception("memoire des conversations : ecriture impossible")
+
+
 def _tronquer(historique):
     if len(historique) > 40:
         del historique[:len(historique) - 40]
@@ -1537,6 +1566,7 @@ def traiter(audio, whisper, historique, flux, reveil):
     _afficher_overlay(texte)
     _hud_status()
     print(f"  Jarvis : {texte}\n")
+    _memoriser_echange(question, texte)
     _tronquer(historique)
     return relancer
 
@@ -1591,6 +1621,7 @@ def traiter_texte(question, whisper, historique, flux, reveil, texte_affiche=Non
     _afficher_overlay(texte)
     _hud_status()
     print(f"  Jarvis : {texte}\n")
+    _memoriser_echange(texte_affiche, texte)
     _tronquer(historique)
     return relancer
 
