@@ -159,6 +159,7 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
     for p in phrases_a_tester:
         for module, fonction in (
             ("tools.identite", "router_identite"),     # « qui t'a cree ? » : jamais le LLM
+            ("tools.diagnostic", "router_diagnostic"),  # « etat des systemes ? » : instantane
             ("tools.spotify", "router_creation_playlist"),  # « crée une playlist » : avant le LLM
             ("tools.schema_electronique", "router_schema"),   # avant images et CAO (« dessine... »)
             ("tools.mail", "router_mail"),
@@ -309,6 +310,12 @@ _DOMAINES = (
     (("budget", "cout", "depense", "consommation api"), {"budget"}),
     (("abonnement", "transaction", "releve", "finance"), {"finances", "factures"}),
     (("gpu", "cpu", "ram", "memoire vive", "statistiques pc"), {"stats"}),
+    (("diagnostic", "systemes", "check-up", "checkup", "tout fonctionne"), {"diagnostic", "stats"}),
+    ((" calcul", "combien fait", "combien font", "convertis", "conversion", " racine ",
+      "pourcentage", " volt", " amper", " watt", " ohm", " kw", " kwh", " newton", " pascal",
+      " joule", " section ", "dimensionn", "chute de tension", "resistance", "puissance",
+      " couple ", " pression ", " debit ", " vitesse ", " masse ", " densite ",
+      " mm ", " cm ", " km h ", " pouce", " degres "), {"calcul"}),
     (("personnalite", "mode neutre", "mode concis", "sarcastique"),
      {"personnalite", "modes"}),
     (("presence", "je suis rentre", "je pars", "retour maison"),
