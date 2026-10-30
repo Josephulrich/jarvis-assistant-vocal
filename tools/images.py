@@ -113,6 +113,8 @@ def ouvrir_vue():
         import hud
         if hud._SERVEUR is None:
             hud.demarrer(ouvrir=False)
+        if hud.afficher_dans_hud("images"):     # fenetre holographique du HUD Stark
+            return True
         exe = hud._navigateur_application()
         if exe:
             subprocess.Popen([exe, f"--app={_url_vue()}", "--window-size=1100,900"], close_fds=True)

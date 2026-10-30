@@ -30,7 +30,8 @@ class PolicesTest(unittest.TestCase):
             return e.code, None, b""
 
     def test_polices_servies(self):
-        for nom in ("Geist.woff2", "GeistMono.woff2"):
+        for nom in ("Geist.woff2", "GeistMono.woff2", "Orbitron.woff2", "Rajdhani-600.woff2",
+                    "ShareTechMono-400.woff2"):
             statut, type_, corps = self._statut(f"/web/polices/{nom}")
             self.assertEqual(statut, 200, nom)
             self.assertEqual(type_, "font/woff2")
@@ -41,12 +42,14 @@ class PolicesTest(unittest.TestCase):
                        "/config.yaml", "/web/panneau.html", "/hud.py"):
             self.assertEqual(self._statut(chemin)[0], 404, chemin)
 
-    def test_la_page_reference_les_polices_embarquees(self):
-        page = (ROOT / "hud.html").read_text(encoding="utf-8")
+    def test_les_pages_referencent_les_polices_embarquees(self):
+        pages = [(ROOT / "hud.html").read_text(encoding="utf-8"),
+                 (ROOT / "web" / "hud_stark.html").read_text(encoding="utf-8")]
         for chemin in hud._POLICES:
-            self.assertIn(f'url("{chemin.lstrip("/")}")', page)
+            self.assertTrue(any(f'url("{chemin.lstrip("/")}")' in p for p in pages), chemin)
             self.assertTrue(hud._POLICES[chemin].is_file(), chemin)
-        self.assertNotIn("https://", page)      # rien a charger depuis internet
+        for page in pages:
+            self.assertNotIn("https://", page)  # rien a charger depuis internet
 
 
 if __name__ == "__main__":

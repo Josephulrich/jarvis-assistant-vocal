@@ -88,6 +88,8 @@ def ouvrir_vue():
         import hud
         if hud._SERVEUR is None:
             hud.demarrer(ouvrir=False)
+        if hud.afficher_dans_hud("quotidien"):  # fenetre holographique du HUD Stark
+            return
         exe = hud._navigateur_application()
         if exe:
             subprocess.Popen([exe, f"--app={_url_vue()}", "--window-size=900,900"], close_fds=True)

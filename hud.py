@@ -41,12 +41,16 @@ from pathlib import Path
 # ---------------------------------------------------------------- reglages
 
 PORT = 8770
-_FICHIER_HTML = Path(__file__).parent / "hud.html"
+_FICHIER_HTML = Path(__file__).parent / "hud.html"            # HUD classique
+# HUD « Stark » (reacteur, fenetres holographiques, clavier virtuel) : web/hud_stark.html.
+# Choix par config hud.interface (stark | classique) ; /classique reste toujours servi.
+_PAGE_STARK = Path(__file__).parent / "web" / "hud_stark.html"
 # Polices embarquees (OFL, voir web/polices/LICENCE-OFL.txt) : liste fermee, le
 # HUD ne sert aucun autre fichier. Meme chemin relatif que depuis hud.html, pour
 # que la page fonctionne aussi ouverte directement (file://).
 _POLICES = {f"/web/polices/{nom}": Path(__file__).parent / "web" / "polices" / nom
-            for nom in ("Geist.woff2", "GeistMono.woff2")}
+            for nom in ("Geist.woff2", "GeistMono.woff2", "Orbitron.woff2", "Rajdhani-500.woff2",
+                        "Rajdhani-600.woff2", "Rajdhani-700.woff2", "ShareTechMono-400.woff2")}
 # Apercu 3D de la CAO (tools/cad.py) : page + Three.js embarque (MIT), liste fermee.
 _PAGE_CAD = Path(__file__).parent / "web" / "hud_cad.html"
 # Vue image (tools/images.py) : page + images de output/images designees par leur SEUL nom.
@@ -91,6 +95,7 @@ _ETAT = {
 
 # Une file par onglet connecte. Le verrou protege l'ensemble.
 _CLIENTS = set()
+_CLIENTS_STARK = set()      # sous-ensemble : pages HUD Stark (savent ouvrir une fenetre)
 _VERROU = threading.Lock()
 
 # Dernieres lignes de transcription, rejouees a la reconnexion d'un client.
@@ -245,6 +250,34 @@ def focus(actif):
     """Active ou désactive l'accent rouge du mode concentration."""
     _ETAT["focus"] = bool(actif)
     _diffuser({"t": "focus", "v": bool(actif)})
+
+
+# Vues que le HUD Stark sait ouvrir dans une fenetre holographique.
+VUES_HUD = frozenset({"cao", "images", "schema", "quotidien", "musique", "classique"})
+
+
+def _page_interface():
+    """Page servie a la racine : HUD Stark par defaut, classique sur demande."""
+    try:
+        from core.config import reglage
+        choix = str(reglage("hud.interface", "stark") or "stark").strip().lower()
+    except Exception:
+        choix = "stark"
+    return _FICHIER_HTML if choix == "classique" or not _PAGE_STARK.is_file() else _PAGE_STARK
+
+
+def afficher_dans_hud(vue):
+    """Ouvre `vue` (cao, images, schema, quotidien...) dans une fenetre du HUD Stark.
+
+    Renvoie False si aucun HUD Stark n'est affiche : l'appelant ouvre alors sa
+    propre fenetre, comme avant."""
+    if vue not in VUES_HUD:
+        return False
+    with _VERROU:
+        present = bool(_CLIENTS_STARK)
+    if present:
+        _diffuser({"t": "fenetre", "v": vue})
+    return present
 
 
 def demo(actif):
@@ -640,8 +673,12 @@ class _Poignee(BaseHTTPRequestHandler):
             except Exception as e:
                 from tools.spotify import message_erreur_spotify
                 self._json({"ok": False, "message": message_erreur_spotify(e)}, 502)
-        elif chemin in ("/", "/hud.html", "/index.html"):
-            self._page()
+        elif chemin in ("/", "/index.html"):
+            self._page(_page_interface())
+        elif chemin in ("/hud.html", "/classique"):
+            self._page(_FICHIER_HTML)
+        elif chemin == "/stark":
+            self._page(_PAGE_STARK)
         elif chemin in _POLICES:
             self._police(_POLICES[chemin])
         elif chemin == "/cad":
@@ -656,6 +693,8 @@ class _Poignee(BaseHTTPRequestHandler):
             from tools import cad
             numero = int(chemin.rsplit("/", 1)[1].split(".")[0])
             self._fichier(cad.chemin_apercu(numero), "model/stl", cache=False)
+        elif chemin == "/api/projets":
+            self._json(_projets_hud())
         elif chemin == "/api/cad/etat":
             from tools import cad
             self._json(cad.etat_public())
@@ -833,16 +872,19 @@ class _Poignee(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corps)
 
-    def _page(self):
+    def _page(self, fichier=None):
+        fichier = fichier or _FICHIER_HTML
         try:
-            corps = _FICHIER_HTML.read_bytes()
+            corps = fichier.read_bytes()
         except OSError:
-            self.send_error(500, "hud.html introuvable")
+            self.send_error(500, f"{fichier.name} introuvable")
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(corps)))
-        self.send_header("X-Frame-Options", "DENY")
+        # SAMEORIGIN : le HUD Stark affiche ces pages dans ses fenetres ; un site
+        # tiers ne peut toujours pas les encadrer (detournement de clics).
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.end_headers()
         self.wfile.write(corps)
 
@@ -859,7 +901,7 @@ class _Poignee(BaseHTTPRequestHandler):
         self.send_header("Content-Type", type_contenu)
         self.send_header("Content-Length", str(len(corps)))
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.end_headers()
         self.wfile.write(corps)
 
@@ -879,8 +921,11 @@ class _Poignee(BaseHTTPRequestHandler):
     def _flux(self):
         """Une connexion SSE = une file dediee, videe jusqu'a la deconnexion."""
         fil = queue.Queue(maxsize=200)
+        stark = "interface=stark" in self.path
         with _VERROU:
             _CLIENTS.add(fil)
+            if stark:
+                _CLIENTS_STARK.add(fil)
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -931,6 +976,7 @@ class _Poignee(BaseHTTPRequestHandler):
         finally:
             with _VERROU:
                 _CLIENTS.discard(fil)
+                _CLIENTS_STARK.discard(fil)
 
     def _pousser(self, evenement):
         self._ecrire(json.dumps(evenement, ensure_ascii=False))
@@ -940,12 +986,42 @@ class _Poignee(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+def _projets_hud():
+    """Projets actifs pour le panneau du HUD : nom, statut, prochaine etape, avancement."""
+    try:
+        from core import projets
+        liste = []
+        for p in projets.charger().values():
+            if p.get("statut") == "termine":
+                continue
+            etapes = p.get("etapes") or []
+            faites = sum(1 for e in etapes if e.get("fait"))
+            liste.append({"nom": p.get("nom", ""), "statut": p.get("statut", ""),
+                          "maj": p.get("maj", ""),
+                          "suite": next((e["texte"] for e in etapes if not e.get("fait")), ""),
+                          "avance": round(faites / len(etapes), 2) if etapes else 0.0})
+        liste.sort(key=lambda p: p["maj"], reverse=True)
+        return {"ok": True, "projets": liste[:6]}
+    except Exception as e:
+        return {"ok": False, "projets": [], "message": str(e)[:160]}
+
+
+def _mesures_latence():
+    """Latences medianes mesurees pendant la session (core/diagnostic.py), en secondes."""
+    try:
+        from core import diagnostic
+        return {"premier_son": diagnostic.mediane("premier_son"), "stt": diagnostic.mediane("stt")}
+    except Exception:
+        return {}
+
+
 def _boucle_telemetrie():
     """Diffuse en continu la télémétrie matérielle (CPU, RAM, GPU) vers le HUD."""
     from core import telemetrie
     while True:
         try:
             donnees = telemetrie.recuperer_telemetrie()
+            donnees["mesures"] = _mesures_latence()
             with _VERROU:
                 _ETAT["telemetrie"] = donnees
             _diffuser({"t": "telemetrie", "v": donnees})

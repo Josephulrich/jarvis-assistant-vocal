@@ -367,6 +367,8 @@ suivi:                         # suivi de contenus (pipeline video) ; voir docs/
   fichier: "contenus.yaml"     # liste des contenus (non versionnee) ; chemin relatif = racine du projet
 
 hud:                            # interface visuelle locale (http://127.0.0.1:8770)
+  interface: "stark"            # stark = reacteur, fenetres holographiques, clavier virtuel ; classique = ancien HUD
+                                # (l'ancien reste toujours ouvert sur /classique et dans la fenetre « Classique »)
   fenetre: "app"                # app = fenetre dediee Brave (sinon Edge) sans onglets ; navigateur = onglet classique
   ecran: null                   # ecran ou l'ouvrir (0 = principal, puis de gauche a droite, comme l'overlay) ; null = libre
   premier_plan_au_reveil: true  # « Hey Jarvis » fait passer la fenetre du HUD devant (sans prendre le clavier ni couvrir un plein ecran)

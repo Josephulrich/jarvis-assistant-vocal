@@ -767,6 +767,8 @@ def ouvrir_fenetre_apercu():
         import hud
         if hud._SERVEUR is None:
             hud.demarrer(ouvrir=False)
+        if hud.afficher_dans_hud("cao"):        # fenetre holographique du HUD Stark
+            return
         exe = hud._navigateur_application()
         if exe:
             sp.Popen([exe, f"--app={url_apercu()}", "--window-size=1280,860"], close_fds=True)
