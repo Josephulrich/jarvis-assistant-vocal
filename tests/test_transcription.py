@@ -90,6 +90,56 @@ class TranscripteurCloudTest(unittest.TestCase):
         client.audio.transcriptions.create.assert_not_called()
 
 
+class ContexteTranscriptionTest(unittest.TestCase):
+    """Comme un humain, Whisper comprend mieux quand il connait le sujet."""
+
+    def test_invite_reprend_la_fin_de_la_derniere_reponse(self):
+        historique = [
+            {"role": "user", "content": "Explique la tectonique."},
+            {"role": "assistant", "content": "Les plaques bougent et creent des volcans."},
+            {"role": "user", "content": [{"type": "tool_result", "content": "x"}]},
+        ]
+        invite = transcription.invite_contexte(historique, "Joseph")
+        self.assertIn("Jarvis et Joseph", invite)
+        self.assertIn("creent des volcans", invite)
+
+    def test_invite_courte_et_sans_mot_coupe(self):
+        long = "debut " + "mot " * 200 + "fin de la reponse."
+        invite = transcription.invite_contexte([{"role": "assistant", "content": long}])
+        extrait = invite.split(". ", 1)[1]
+        self.assertLessEqual(len(extrait), transcription.INVITE_MAX)
+        self.assertTrue(extrait.startswith("mot "))
+        self.assertTrue(invite.endswith("fin de la reponse."))
+
+    def test_sans_historique(self):
+        self.assertEqual(transcription.invite_contexte([]), "Conversation en français avec Jarvis.")
+
+    def test_invite_recrachee_sur_un_silence_est_detectee(self):
+        invite = "Conversation en français avec Jarvis. Les plaques creent des volcans."
+        self.assertTrue(transcription.repete_l_invite("Les plaques créent des volcans.", invite))
+        self.assertFalse(transcription.repete_l_invite("Et pour les volcans ?", invite))
+        self.assertFalse(transcription.repete_l_invite("volcans", invite))
+
+    def test_invite_transmise_au_cloud(self):
+        client = MagicMock()
+        client.audio.transcriptions.create.return_value = MagicMock(text="Et pour les volcans ?")
+        with patch.object(transcription, "reglage", reglages(**AVEC_CLE)), \
+                patch("core.routage.mode_actuel", return_value="hybride"), \
+                patch("core.cloud.client_openai", return_value=client), \
+                patch("core.budget.enregistrer_stt"):
+            transcription.TranscripteurCloud().transcribe(
+                np.zeros(transcription.TAUX, dtype=np.float32), language="fr",
+                initial_prompt="Les plaques creent des volcans.")
+        self.assertEqual(client.audio.transcriptions.create.call_args.kwargs["prompt"],
+                         "Les plaques creent des volcans.")
+
+    def test_jarvis_donne_le_contexte_a_whisper_et_au_modele(self):
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
+        self.assertIn("initial_prompt=invite", source)
+        self.assertIn("repete_l_invite(question, invite)", source)
+        self.assertIn("systeme += \"\\n\\n\" + CONSIGNE_TRANSCRIPTION", source)
+
+
 class IntegrationTest(unittest.TestCase):
     def test_jarvis_ne_charge_plus_faster_whisper_au_demarrage(self):
         source = (ROOT / "jarvis.py").read_text(encoding="utf-8")

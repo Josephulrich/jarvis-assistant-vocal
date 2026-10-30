@@ -30,6 +30,39 @@ MESSAGE_INDISPONIBLE = (
     "Ajoute une cle openai.cle et garde stt.moteur sur auto, hors mode local.")
 
 
+INVITE_MAX = 220   # caracteres : Whisper ne lit que la fin d'une invite trop longue
+
+
+def invite_contexte(historique, prenom=""):
+    """Indice de contexte pour Whisper (initial_prompt) : la fin de la derniere
+    reponse de Jarvis. Un humain comprend « et pour les volcans ? » apres une
+    explication sur la tectonique ; Whisper aussi, si on lui donne le sujet.
+    Les mots du contexte deviennent plus probables, sans etre imposes."""
+    dernier = next((m.get("content") for m in reversed(historique or [])
+                    if m.get("role") == "assistant" and isinstance(m.get("content"), str)
+                    and m.get("content").strip()), "")
+    morceaux = [f"Conversation en français avec Jarvis{f' et {prenom}' if prenom else ''}."]
+    if dernier:
+        extrait = " ".join(dernier.split())[-INVITE_MAX:]
+        coupe = extrait.find(" ")
+        if len(dernier) > INVITE_MAX and coupe > 0:
+            extrait = extrait[coupe + 1:]          # pas de mot coupe en tete
+        morceaux.append(extrait)
+    return " ".join(morceaux)
+
+
+def repete_l_invite(texte, invite):
+    """Vrai si Whisper a recrache l'indice au lieu d'entendre quelqu'un (silence, bruit) :
+    la transcription est alors un morceau de l'invite."""
+    from core.util import sans_accents
+
+    def plat(t):
+        return " ".join("".join(c if c.isalnum() else " " for c in sans_accents(t.lower())).split())
+
+    t = plat(texte or "")
+    return len(t.split()) >= 3 and t in plat(invite or "")
+
+
 def whisper_local_disponible():
     try:
         import faster_whisper  # noqa: F401
@@ -94,7 +127,7 @@ class TranscripteurCloud:
     def __init__(self, modele=None):
         self.modele = modele or str(reglage("stt.modele_cloud", "gpt-4o-mini-transcribe"))
 
-    def transcribe(self, audio, language="fr", **_options):
+    def transcribe(self, audio, language="fr", initial_prompt=None, **_options):
         if not cloud_autorise():
             # Le mode local a pu etre active depuis le chargement : rien ne part.
             LOG.warning("transcription cloud refusee (mode local, stt.moteur ou cle absente)")
@@ -106,8 +139,10 @@ class TranscripteurCloud:
         client = cloud.client_openai()
         if client is None:
             return [], None
+        options = {"prompt": initial_prompt} if initial_prompt else {}
         reponse = client.audio.transcriptions.create(
-            model=self.modele, file=("phrase.wav", donnees, "audio/wav"), language=language)
+            model=self.modele, file=("phrase.wav", donnees, "audio/wav"), language=language,
+            **options)
         texte = str(getattr(reponse, "text", "") or "").strip()
         try:
             from core import budget

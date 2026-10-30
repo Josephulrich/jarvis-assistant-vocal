@@ -102,7 +102,7 @@ audio:
 
 whisper:
   modele: "medium"
-  beam: 1                      # 1 = rapide (phrases parlees) ; 5 = un peu plus precis, 2-3x plus lent
+  beam: 5                      # 5 = plus juste sur les sons proches ; 1 = plus rapide, plus d'erreurs
 
 stt:                            # moteur de reconnaissance vocale (voir core/transcription.py)
   moteur: "auto"                # auto : Whisper local, sinon OpenAI | local : jamais de cloud | openai : toujours OpenAI
@@ -131,6 +131,8 @@ modules:
 assistant:
   parole_en_flux: true         # parle des la 1re phrase du modele (false = attend la reponse entiere)
   prechauffer: true            # charge modele + voix au demarrage (1re question sans attente)
+  facades: true                # le modele voit des facultes (maison, media, listes...) au lieu
+                               # de dizaines d'outils voisins ; voir core/facades.py
   duree_suite: 10              # secondes d'ecoute apres une reponse
   arbitrage_micro: true        # plusieurs micros entendent Hey Jarvis : seul le meilleur score repond
   arbitrage_fenetre: 0.18      # secondes laissees aux micros pour comparer leur detection

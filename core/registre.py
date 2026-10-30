@@ -82,6 +82,7 @@ def charger_outils():
                         module.name, e, exc_info=True)
     if echecs:
         LOG.warning("%d outil(s) ignoré(s) : %s", len(echecs), ", ".join(echecs))
+    import core.facades  # noqa: F401  (declare les facades, voir plus bas)
 
 
 def get(nom):
@@ -130,7 +131,7 @@ _NON_LOCAUX = {
 }
 
 
-def schemas_api(local_seulement=False, modules=None):
+def schemas_api(local_seulement=False, modules=None, avec_facades=False):
     """Schemas au format Anthropic (name, description, input_schema).
 
     local_seulement=True : ne renvoie que les outils utilisables par un modele
@@ -138,13 +139,88 @@ def schemas_api(local_seulement=False, modules=None):
     modules : ensemble optionnel de domaines (noms de fichiers dans tools/).
     None conserve tout le catalogue ; un ensemble vide n'expose aucun outil.
     Les outils d'un module optionnel inactif (core.modules) ne sont jamais exposes.
+    avec_facades=True (dialogue principal seulement) : les outils membres d'une
+    facade sont remplaces par la facade, limitee aux operations autorisees ici.
     """
     from core.modules import actif
-    return [{"name": o.nom, "description": o.description, "input_schema": o.parametres}
-            for o in _REGISTRE.values()
-            if not (local_seulement and o.nom in _NON_LOCAUX)
-            and (modules is None or o.module in modules)
-            and actif(o.module)]
+    autorises = [o for o in _REGISTRE.values()
+                 if not (local_seulement and o.nom in _NON_LOCAUX)
+                 and (modules is None or o.module in modules)
+                 and actif(o.module)]
+    if not avec_facades:
+        return [{"name": o.nom, "description": o.description, "input_schema": o.parametres}
+                for o in autorises]
+    par_nom = {o.nom: o for o in autorises}
+    couverts, schemas = set(), []
+    for nom, (_, operations) in _FACADES.items():
+        membres = [(op, par_nom[reel]) for op, reel in operations.items() if reel in par_nom]
+        if membres:
+            schemas.append(_schema_facade(nom, membres))
+            couverts.update(o.nom for _, o in membres)
+    return schemas + [{"name": o.nom, "description": o.description, "input_schema": o.parametres}
+                      for o in autorises if o.nom not in couverts]
+
+
+# ------------------------------------------------------------------ facades
+#
+# Une facade regroupe plusieurs outils sous une seule faculte (« maison », « listes »)
+# pour que le modele principal choisisse parmi une douzaine de facultes au lieu de
+# ~150 outils. Elle n'execute rien elle-meme : resoudre_facade() la traduit en
+# l'outil reel AVANT tout controle. Confirmation, niveau N1/N2/N3, contenus externes,
+# « toujours autoriser » s'appliquent donc a l'outil reel, jamais a la facade.
+# Seul le dialogue principal de Jarvis voit les facades ; satellites, pont iPhone
+# et MCP gardent les outils detailles et leurs regles par nom.
+
+DISCRIMINANT = "operation"     # pas « action » : des outils ont deja ce parametre
+_FACADES = {}                  # nom -> (description, {operation: nom de l'outil})
+
+
+def facade(nom, description, operations):
+    """Declare une facade : operations = {nom d'operation: nom de l'outil reel}."""
+    _FACADES[nom] = (description, dict(operations))
+
+
+def facades():
+    return dict(_FACADES)
+
+
+def resoudre_facade(nom, args):
+    """(nom de l'outil reel, ses arguments), ou (None, message d'erreur) si l'operation
+    est inconnue. Un nom qui n'est pas une facade est rendu tel quel."""
+    if nom not in _FACADES:
+        return nom, args
+    _, operations = _FACADES[nom]
+    args = dict(args or {})
+    operation = args.pop(DISCRIMINANT, None)
+    reel = operations.get(operation)
+    if reel is None or reel not in _REGISTRE:
+        disponibles = ", ".join(o for o, n in operations.items() if n in _REGISTRE)
+        return None, f"Operation inconnue pour {nom} : {operation!r}. Possibles : {disponibles}."
+    proprietes = (_REGISTRE[reel].parametres or {}).get("properties", {})
+    return reel, {k: v for k, v in args.items() if k in proprietes}
+
+
+def _premiere_phrase(texte, limite=110):
+    phrase = str(texte or "").split(". ")[0].strip().rstrip(".")
+    return phrase if len(phrase) <= limite else phrase[:limite - 1].rstrip() + "…"
+
+
+def _schema_facade(nom, membres):
+    """Schema d'une facade a partir des outils reels autorises pour cette demande."""
+    description, _ = _FACADES[nom]
+    proprietes, lignes = {}, []
+    for operation, outil in membres:
+        props = (outil.parametres or {}).get("properties", {})
+        for cle, schema in props.items():
+            proprietes.setdefault(cle, schema)
+        params = f"({', '.join(props)})" if props else ""
+        lignes.append(f"- {operation}{params} : {_premiere_phrase(outil.description)}")
+    proprietes = {DISCRIMINANT: {"type": "string", "enum": [o for o, _ in membres],
+                                 "description": "Operation a effectuer."}, **proprietes}
+    return {"name": nom,
+            "description": description + "\nOperations :\n" + "\n".join(lignes),
+            "input_schema": {"type": "object", "properties": proprietes,
+                             "required": [DISCRIMINANT]}}
 
 
 def noms_lents():

@@ -56,8 +56,9 @@ def _haut_parleur():
 # par les providers (core/llm.py, core/tts.py), selon config.yaml
 # (mode: local|hybride|qualite).
 MODELE_WHISPER = config.reglage("whisper.modele", "medium")
-# 1 = decodage glouton : 2 a 3x plus rapide que 5 sur une phrase courte, quasi sans perte.
-BEAM_WHISPER = max(1, int(config.reglage("whisper.beam", 1) or 1))
+# 5 = Whisper explore plusieurs transcriptions : plus juste sur les sons proches.
+# 1 = decodage glouton : plus rapide, mais confond plus souvent (« poules » / « pour les »).
+BEAM_WHISPER = max(1, int(config.reglage("whisper.beam", 5) or 5))
 
 TAUX = 16000               # taux de TRAITEMENT : openWakeWord ET faster-whisper exigent 16 kHz
 BLOC = 1280                # 80 ms @ 16 kHz (trame attendue par openWakeWord)
@@ -364,6 +365,7 @@ def basculer_micro(force=None):
         pass
     _hud("micro", muet)
     print("  [micro] " + ("coupe (mute)" if muet else "reactive"))
+    LOG.info("micro : %s", "coupe (le mot d'activation est ignore)" if muet else "reactive")
     return muet
 
 
@@ -570,12 +572,19 @@ def _executer_outils(blocs):
     for bloc in blocs:
         if getattr(bloc, "type", None) != "tool_use":
             continue
-        nom = bloc.name
-        arguments = bloc.input or {}
-        outil = registre.get(nom)
+        # Facade (« maison », « listes »…) -> outil reel, AVANT tout controle : la
+        # confirmation et le niveau de permission sont ceux de l'outil reel.
+        nom, arguments = registre.resoudre_facade(bloc.name, bloc.input or {})
+        if nom is None:
+            nom, erreur = bloc.name, arguments
+        else:
+            erreur = None
+        outil = registre.get(nom) if erreur is None else None
         debut_outil = time.monotonic()
 
-        if outil is None:
+        if erreur is not None:
+            resultat = erreur
+        elif outil is None:
             resultat = f"Outil inconnu : {nom}"
         elif registre.confirmation_requise(nom, _CONTENU_EXTERNE_TOUR[0]):
             # N2 memorise "toujours autoriser" -> on n'attend pas (est_autorise True).
@@ -746,6 +755,18 @@ def _repondre_route_prioritaire_commune(historique, silencieux=False):
 
 _SESSION = personnalite.Session()     # conversation en cours (core/personnalite.py)
 
+# Tours vocaux : la question vient d'une reconnaissance vocale qui se trompe parfois
+# de sons. Un humain corrige au contexte ; le modele doit faire pareil.
+CONSIGNE_TRANSCRIPTION = (
+    "TRANSCRIPTION VOCALE : la question de l'utilisateur est une transcription automatique "
+    "de sa voix ; elle peut contenir des mots mal entendus (homophones, mots mal coupés, "
+    "accent). Interprète-la d'après le son ET le contexte de la conversation, comme le "
+    "ferait un humain : après une explication sur la tectonique, « et poules elles volent » "
+    "veut très probablement dire « et pour les volcans ». Ne relève pas l'erreur, réponds "
+    "à ce qui a été voulu. Si le sens reste vraiment incertain, ou s'il ne reste qu'un mot "
+    "isolé, pose une courte question (« Tu veux que j'ouvre Office ? ») au lieu d'agir ou "
+    "d'inventer.")
+
 
 def _systeme_du_jour():
     """Consigne systeme envoyee au modele (meme debut pour toutes les questions du
@@ -828,6 +849,8 @@ def repondre(historique, silencieux=False):
     duree_session, absence = _SESSION.tour(time.time())
     systeme += "\n\n" + personnalite.contexte_du_moment(
         datetime.datetime.now(), duree_session, absence)
+    if not silencieux:
+        systeme += "\n\n" + CONSIGNE_TRANSCRIPTION
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
@@ -868,7 +891,8 @@ def repondre(historique, silencieux=False):
         try:
             debut_llm = time.monotonic()
             schemas = registre.schemas_api(
-                local_seulement=(fournisseur.nom == "Ollama"), modules=modules_outils)
+                local_seulement=(fournisseur.nom == "Ollama"), modules=modules_outils,
+                avec_facades=bool(config.reglage("assistant.facades", True)))
             if flux is not None:
                 reponse = fournisseur.repondre_flux(systeme, historique, schemas, flux)
             else:
@@ -902,8 +926,8 @@ def repondre(historique, silencieux=False):
 
         if reponse.stop_reason == "tool_use":
             _hud("etat", "reflexion")
-            noms = [b.name for b in reponse.content
-                    if getattr(b, "type", None) == "tool_use"]
+            noms = [registre.resoudre_facade(b.name, b.input or {})[0] or b.name
+                    for b in reponse.content if getattr(b, "type", None) == "tool_use"]
             if numero_tour >= max_tours_outils or appels_outils + len(noms) > max_appels_outils:
                 LOG.warning("limite d'outils atteinte (tours=%s, appels=%s, nouveaux=%s)",
                             numero_tour, appels_outils, len(noms))
@@ -1092,8 +1116,41 @@ def _vers_16k(bloc):
 def lire_bloc(flux):
     """Lit un bloc du micro et renvoie ~80 ms d'audio 16 kHz mono float32,
     en rééchantillonnant si le micro ne capture pas nativement en 16 kHz."""
-    bloc, _ = flux.read(BLOC_CAPTURE)
+    bloc, deborde = flux.read(BLOC_CAPTURE)
+    if deborde:
+        _signaler_debordement()
     return _vers_16k(bloc.flatten())
+
+
+_QUASI_REVEIL = {"max": 0.0, "dernier_log": 0.0}
+
+
+def _noter_quasi_reveil(score):
+    """« Hey Jarvis » presque reconnu (score au-dessus de la moitie du seuil) : on le
+    journalise (au plus toutes les 5 s) pour savoir si le seuil est trop strict."""
+    if score < SEUIL_REVEIL / 2:
+        return
+    _QUASI_REVEIL["max"] = max(_QUASI_REVEIL["max"], score)
+    maintenant = time.monotonic()
+    if maintenant - _QUASI_REVEIL["dernier_log"] >= 5:
+        LOG.info("reveil : presque reconnu (score max %.2f, seuil %.2f)",
+                 _QUASI_REVEIL["max"], SEUIL_REVEIL)
+        _QUASI_REVEIL.update(max=0.0, dernier_log=maintenant)
+
+
+_DEBORDEMENTS = {"nombre": 0, "dernier_log": 0.0}
+
+
+def _signaler_debordement():
+    """Le micro a perdu du son : la boucle n'a pas lu assez vite. Le detecteur du mot
+    d'activation recoit alors un audio troue et rate « Hey Jarvis ». Journalise au
+    plus toutes les 30 s, avec le nombre de pertes depuis le dernier message."""
+    _DEBORDEMENTS["nombre"] += 1
+    maintenant = time.monotonic()
+    if maintenant - _DEBORDEMENTS["dernier_log"] >= 30:
+        LOG.warning("micro : %d perte(s) de son (la boucle prend du retard, le mot "
+                    "d'activation peut etre rate)", _DEBORDEMENTS["nombre"])
+        _DEBORDEMENTS.update(nombre=0, dernier_log=maintenant)
 
 
 def _calibrer_seuils(flux, secondes=1.0):
@@ -1417,8 +1474,15 @@ def _tronquer(historique):
 def traiter(audio, whisper, historique, flux, reveil):
     """Transcrit, repond, parle. Renvoie True si on doit enchainer (relance)."""
     debut_stt = time.monotonic()
-    segments, _ = whisper.transcribe(audio, language="fr", beam_size=BEAM_WHISPER)
+    from core.transcription import invite_contexte, repete_l_invite
+    # Le sujet de la conversation aide Whisper a trancher entre des sons proches.
+    invite = invite_contexte(historique, config.reglage("assistant.prenom_utilisateur", ""))
+    segments, _ = whisper.transcribe(audio, language="fr", beam_size=BEAM_WHISPER,
+                                     initial_prompt=invite)
     question = nettoyer(" ".join(s.text for s in segments).strip())
+    if repete_l_invite(question, invite):
+        LOG.info("transcription ignoree : Whisper a repete l'indice de contexte")
+        question = ""
     LOG.info("latence STT %.3fs", time.monotonic() - debut_stt)
 
     if not question or len(question) < 3:
@@ -1894,7 +1958,10 @@ def main():
                     print("  [clap] ignore : la musique de Jarvis joue (clap.pendant_musique).")
                     clap = False
                 if score_reveil < SEUIL_REVEIL and not clap:
+                    _noter_quasi_reveil(score_reveil)
                     continue
+                LOG.info("reveil : detecte (score %.2f, seuil %.2f%s)", score_reveil,
+                         SEUIL_REVEIL, ", clap" if clap else "")
                 reveil.reset()
                 if detecteur_clap is not None:
                     detecteur_clap.reinitialiser()   # le temps « saute » pendant l'echange
@@ -1905,6 +1972,7 @@ def main():
                 priorite = float(config.reglage("assistant.priorite_micro", 1.0) or 1.0)
                 if not reserver_reveil("principal", score_reveil * priorite):
                     print("  [micro] Wake ignoré : un micro plus proche a répondu.")
+                    LOG.info("reveil : ignore, un autre micro (satellite) a repondu")
                     continue
 
             enchainer = False
