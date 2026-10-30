@@ -1,5 +1,5 @@
 """
-Interface visuelle facon reacteur arc pour l'assistant vocal.
+Interface visuelle de l'assistant vocal : console d'etat facon instrumentation.
 
 Sert une petite page web en local et lui pousse l'etat en temps reel
 via Server-Sent Events. Bibliotheque standard uniquement : aucun paquet
@@ -24,13 +24,17 @@ voir le rendu sans le reste de l'assistant.
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import uuid
 import webbrowser
 from collections import deque
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -38,8 +42,24 @@ from pathlib import Path
 
 PORT = 8770
 _FICHIER_HTML = Path(__file__).parent / "hud.html"
+# Polices embarquees (OFL, voir web/polices/LICENCE-OFL.txt) : liste fermee, le
+# HUD ne sert aucun autre fichier. Meme chemin relatif que depuis hud.html, pour
+# que la page fonctionne aussi ouverte directement (file://).
+_POLICES = {f"/web/polices/{nom}": Path(__file__).parent / "web" / "polices" / nom
+            for nom in ("Geist.woff2", "GeistMono.woff2")}
+# Apercu 3D de la CAO (tools/cad.py) : page + Three.js embarque (MIT), liste fermee.
+_PAGE_CAD = Path(__file__).parent / "web" / "hud_cad.html"
+# Vue image (tools/images.py) : page + images de output/images designees par leur SEUL nom.
+_PAGE_IMAGE = Path(__file__).parent / "web" / "hud_image.html"
+# Vue « Schema » (tools/schema_electronique.py) : schemas SVG d'output/schemas, par leur SEUL nom.
+_PAGE_SCHEMA = Path(__file__).parent / "web" / "hud_schema.html"
+# Vue « Quotidien » (tools/quotidien.py) : reponse + liens des sources web.
+_PAGE_QUOTIDIEN = Path(__file__).parent / "web" / "hud_quotidien.html"
+_DOSSIER_COURS = Path(__file__).parent / "donnees" / "cours_hud"
+_THREE = {f"/web/vendor/three/{nom}": Path(__file__).parent / "web" / "vendor" / "three" / nom
+          for nom in ("three.module.min.js", "OrbitControls.js", "STLLoader.js")}
 # <title> de hud.html : sert a retrouver la fenetre du HUD parmi les autres.
-TITRE_FENETRE = "JARVIS · Reacteur arc"
+TITRE_FENETRE = "JARVIS · Console"
 # Une fenetre fermee n'est rouverte qu'une fois par minute au plus.
 _DELAI_REOUVERTURE = 60.0
 _MODE_FENETRE = "navigateur"
@@ -66,6 +86,7 @@ _ETAT = {
     "budget": None,
     "hermes": None,
     "micro": False,
+    "focus": False,
 }
 
 # Une file par onglet connecte. Le verrou protege l'ensemble.
@@ -76,6 +97,40 @@ _VERROU = threading.Lock()
 _HISTORIQUE = deque(maxlen=40)
 
 _SERVEUR = None
+_COMMANDES = queue.Queue(maxsize=20)
+LIMITE_DOCUMENT_OCTETS = 100 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class CommandeHUD:
+    """Sépare la question visible dans le HUD du contexte transmis au modèle."""
+
+    message: str
+    affichage: str
+
+
+def recevoir_commande():
+    """Renvoie une commande du HUD en attente, ou None."""
+    try:
+        return _COMMANDES.get_nowait()
+    except queue.Empty:
+        return None
+
+
+def _ajouter_commande(texte, affichage=None):
+    """Place une demande clavier dans la boucle principale de Jarvis."""
+    if not isinstance(texte, str) or not texte.strip() or len(texte) > 32000:
+        raise ValueError("Le message est vide ou dépasse la limite de 32 000 caractères.")
+    if affichage is not None and (
+            not isinstance(affichage, str) or not affichage.strip()
+            or len(affichage) > 32000):
+        raise ValueError("Le texte affiché est vide ou dépasse la limite de 32 000 caractères.")
+    commande = (CommandeHUD(texte.strip(), affichage.strip())
+                if affichage is not None else texte.strip())
+    try:
+        _COMMANDES.put_nowait(commande)
+    except queue.Full:
+        raise RuntimeError("Jarvis a trop de demandes en attente. Réessaie dans un instant.") from None
 
 
 def _diffuser(evenement):
@@ -103,7 +158,7 @@ def etat(nom):
 
 
 def niveau(valeur):
-    """Regle le niveau du micro, entre 0 et 1. Fait enfler le coeur."""
+    """Regle le niveau du micro, entre 0 et 1. Alimente l'oscilloscope et le vumetre."""
     v = max(0.0, min(float(valeur), 1.0))
     _ETAT["niveau"] = v
     _diffuser({"t": "niveau", "v": v})
@@ -137,6 +192,18 @@ def config(modele, stt):
     _diffuser({"t": "config", "modele": modele, "stt": stt})
 
 
+def lecture(titre, pause=False):
+    """Musique du lecteur mpv.net (tools/lecteur.py) : titre, ou None quand il s'arrete."""
+    _ETAT["lecture"] = {"titre": titre, "pause": bool(pause)} if titre else None
+    _diffuser({"t": "lecture", "titre": titre or "", "pause": bool(pause)})
+
+
+def reveil(phrase):
+    """Phrase du mot d'activation affichee par la page (ex. « Hey Jarvis »)."""
+    _ETAT["phrase_reveil"] = str(phrase)
+    _diffuser({"t": "reveil", "phrase": str(phrase)})
+
+
 def routage(mode):
     """Mode de routage courant (local / hybride / qualite)."""
     _ETAT["routage"] = mode
@@ -160,10 +227,24 @@ def confirmation(actif):
     _diffuser({"t": "confirmation", "v": bool(actif)})
 
 
+def confirmation_cloud(actif, raison=""):
+    """Indicateur d'attente d'une confirmation de basculement cloud (bandeau)."""
+    texte = "Basculement Cloud demandé. Accepter ?"
+    if raison:
+        texte = f"Basculement Cloud demandé ({raison}). Accepter ?"
+    _diffuser({"t": "confirmation_cloud", "v": bool(actif), "texte": texte})
+
+
 def micro(muet):
     """Micro coupe (wake word en pause) ou non."""
     _ETAT["micro"] = bool(muet)
     _diffuser({"t": "micro", "v": bool(muet)})
+
+
+def focus(actif):
+    """Active ou désactive l'accent rouge du mode concentration."""
+    _ETAT["focus"] = bool(actif)
+    _diffuser({"t": "focus", "v": bool(actif)})
 
 
 def demo(actif):
@@ -320,6 +401,205 @@ def _appliquer_controle(donnees):
     return resultat
 
 
+def _etat_hud_spotify(inclure_playlists=False):
+    from tools import spotify
+    return spotify.etat_hud_spotify(inclure_playlists=inclure_playlists)
+
+
+def _commander_hud_spotify(donnees):
+    from tools import spotify
+
+    if not isinstance(donnees, dict) or set(donnees) - {
+            "action", "playlist_id", "appareil_id", "valeur"}:
+        return {"ok": False, "message": "Commande Spotify invalide."}
+    action = donnees.get("action")
+    if not isinstance(action, str):
+        return {"ok": False, "message": "Commande Spotify invalide."}
+    playlist_id = donnees.get("playlist_id", "")
+    appareil_id = donnees.get("appareil_id", "")
+    if (not isinstance(playlist_id, str) or len(playlist_id) > 256
+            or not isinstance(appareil_id, str) or len(appareil_id) > 256):
+        return {"ok": False, "message": "Identifiant Spotify invalide."}
+    valeur = donnees.get("valeur")
+    if action == "favori" and not isinstance(valeur, bool):
+        return {"ok": False, "message": "État favori invalide."}
+    if action == "volume" and (
+            isinstance(valeur, bool) or not isinstance(valeur, int)
+            or not 0 <= valeur <= 100):
+        return {"ok": False, "message": "Volume invalide."}
+    if action == "position" and (
+            isinstance(valeur, bool) or not isinstance(valeur, int)
+            or not 0 <= valeur <= 24 * 60 * 60 * 1000):
+        return {"ok": False, "message": "Position de lecture invalide."}
+    return spotify.commander_hud_spotify(
+        action, playlist_id=playlist_id, appareil_id=appareil_id, valeur=valeur)
+
+
+def _etat_hud_lecteur():
+    from tools import lecteur
+    return lecteur.etat_hud()
+
+
+def _commander_hud_lecteur(donnees):
+    from tools import lecteur
+
+    if not isinstance(donnees, dict) or not isinstance(donnees.get("action"), str):
+        return {"ok": False, "message": "Commande mpv invalide."}
+    action = donnees["action"]
+    champs_autorises = {
+        "creer_playlist": {"action", "nom"},
+        "supprimer_playlist": {"action", "playlist_id"},
+        "ajouter_piste": {"action", "playlist_id", "recherche"},
+        "ajouter_en_cours": {"action", "playlist_id"},
+        "supprimer_piste": {"action", "playlist_id", "piste_id"},
+        "lire_playlist": {"action", "playlist_id"},
+        "lire_piste": {"action", "playlist_id", "piste_id"},
+        "pause": {"action"},
+        "reprendre": {"action"},
+        "suivant": {"action", "playlist_id"},
+        "precedent": {"action", "playlist_id"},
+        "stop": {"action"},
+    }
+    champs_obligatoires = {
+        "creer_playlist": {"action", "nom"},
+        "supprimer_playlist": {"action", "playlist_id"},
+        "ajouter_piste": {"action", "playlist_id", "recherche"},
+        "ajouter_en_cours": {"action", "playlist_id"},
+        "supprimer_piste": {"action", "playlist_id", "piste_id"},
+        "lire_playlist": {"action", "playlist_id"},
+        "lire_piste": {"action", "playlist_id", "piste_id"},
+        "pause": {"action"},
+        "reprendre": {"action"},
+        "suivant": {"action"},
+        "precedent": {"action"},
+        "stop": {"action"},
+    }
+    cles = set(donnees)
+    if action not in champs_autorises or not (champs_obligatoires[action] <= cles <= champs_autorises[action]):
+        return {"ok": False, "message": "Commande mpv invalide."}
+    for cle, limite in (("nom", 60), ("recherche", 300),
+                        ("playlist_id", 64), ("piste_id", 32)):
+        if cle in donnees and (
+                not isinstance(donnees[cle], str) or len(donnees[cle]) > limite):
+            return {"ok": False, "message": f"Valeur « {cle} » invalide."}
+    if "playlist_id" in donnees and not re.fullmatch(
+            r"(?:favoris|travail|[a-f0-9]{32})", donnees["playlist_id"]):
+        return {"ok": False, "message": "Identifiant de playlist mpv invalide."}
+    if "piste_id" in donnees and not re.fullmatch(r"[a-f0-9]{32}", donnees["piste_id"]):
+        return {"ok": False, "message": "Identifiant de titre mpv invalide."}
+    try:
+        if action == "creer_playlist":
+            resultat = lecteur.creer_playlist(donnees["nom"])
+            message = f"Playlist « {resultat['nom']} » créée."
+        elif action == "supprimer_playlist":
+            lecteur.supprimer_playlist(donnees["playlist_id"])
+            message = "Playlist supprimée."
+        elif action == "ajouter_piste":
+            resultat = lecteur.ajouter_piste(
+                donnees["playlist_id"], donnees["recherche"])
+            message = f"« {resultat['titre']} » ajouté à la playlist."
+        elif action == "ajouter_en_cours":
+            resultat = lecteur.ajouter_morceau_en_cours(donnees["playlist_id"])
+            message = f"« {resultat['titre']} » ajouté à la playlist."
+        elif action == "supprimer_piste":
+            lecteur.supprimer_piste(donnees["playlist_id"], donnees["piste_id"])
+            message = "Titre supprimé de la playlist."
+        elif action == "lire_playlist":
+            message = lecteur.lire_playlist(donnees["playlist_id"])
+        elif action == "lire_piste":
+            message = lecteur.lire_piste_playlist(
+                donnees["playlist_id"], donnees["piste_id"])
+        else:
+            if "playlist_id" in donnees:
+                message = lecteur.commande_transport(action, playlist_id=donnees.get("playlist_id"))
+            else:
+                message = lecteur.commande_transport(action)
+            if not message:
+                return {"ok": False, "message": "Aucune lecture mpv n'est en cours."}
+        return {"ok": True, "message": message}
+    except ValueError as erreur:
+        return {"ok": False, "message": str(erreur)}
+
+
+def _interroger_cours_depose(nom, contenu):
+    """Conserve un PDF local validé puis génère cinq questions avec Ollama."""
+    nom = str(nom or "")
+    if (len(nom) > 124 or not re.fullmatch(r"[\w .()-]{1,120}\.pdf", nom, re.I)
+            or Path(nom).name != nom or "\\" in nom or "/" in nom):
+        raise ValueError("Nom de fichier PDF invalide.")
+    if not contenu or b"%PDF-" not in contenu[:1024]:
+        raise ValueError("Le fichier déposé n'est pas un PDF valide.")
+    _DOSSIER_COURS.mkdir(parents=True, exist_ok=True)
+    destination = _DOSSIER_COURS / f"{uuid.uuid4().hex}-{nom}"
+    destination.write_bytes(contenu)
+    from tools.etude import _charger, generer_questions
+    texte, chemin, erreur = _charger(str(destination))
+    if chemin is None:
+        raise RuntimeError(erreur)
+    return generer_questions(texte, nom, 5)
+
+
+def _extraire_document_depose(nom, contenu):
+    """Extrait localement le texte d'un document joint, sans conserver le fichier."""
+    nom = str(nom or "")
+    extension = Path(nom).suffix.lower()
+    from core.fichiers_locaux import EXTENSIONS
+    types_acceptes = {"pdf", "word", "texte", "image"}
+    extensions_image = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp",
+                        ".tif", ".tiff", ".ico", ".jfif"}
+    nom_invalide = (
+        not nom or len(nom) > 255 or nom in {".", ".."}
+        or Path(nom).name != nom or "\\" in nom or "/" in nom
+        or any(ord(caractere) < 32 for caractere in nom)
+        or not Path(nom).stem
+    )
+    if nom_invalide:
+        raise ValueError("Nom de fichier invalide.")
+    type_document = next(
+        (type_nom for type_nom, extensions in EXTENSIONS.items()
+         if extension in extensions), "")
+    if type_document not in types_acceptes or (
+            type_document == "image" and extension not in extensions_image):
+        raise ValueError(
+            f"Format {extension or 'sans extension'} non pris en charge. "
+            "Formats acceptés : PDF, Word (.docx/.docm/.dotx), texte "
+            "(.txt/.md/.csv/.log/.rtf) et images PNG, JPEG, GIF, BMP, WebP ou TIFF."
+        )
+    if not contenu or len(contenu) > LIMITE_DOCUMENT_OCTETS:
+        raise ValueError("Fichier vide ou supérieur à 100 Mo.")
+    fichier_temporaire = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as fichier:
+            fichier.write(contenu)
+            fichier_temporaire = Path(fichier.name)
+        from core import fichiers_locaux
+        fichiers_locaux.DERNIERE_OCR["resultat"] = None
+        texte, _ = fichiers_locaux._extraire_texte(fichier_temporaire)
+        if not texte.strip():
+            raise ValueError("Ce document ne contient pas de texte exploitable.")
+        limite = 21000
+        ocr = fichiers_locaux.DERNIERE_OCR.get("resultat")
+        avertissements = []
+        if ocr and ocr.pages_lues < ocr.pages:
+            avertissements.append(
+                f"OCR partiel : {ocr.pages_lues} page(s) lue(s) sur {ocr.pages}."
+            )
+        if ocr and ocr.confiance < 60:
+            avertissements.append(
+                f"Qualité OCR faible ({ocr.confiance:.0f} %), vérifie le texte reconnu."
+            )
+        tronque = len(texte) > limite or bool(
+            ocr and ocr.pages_lues < ocr.pages)
+        return texte[:limite], tronque, " ".join(avertissements)
+    except ImportError as erreur:
+        raise RuntimeError(
+            f"Bibliothèque manquante pour lire ce document : {erreur.name or erreur}."
+        ) from erreur
+    finally:
+        if fichier_temporaire is not None:
+            fichier_temporaire.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------- serveur
 
 
@@ -346,16 +626,89 @@ class _Poignee(BaseHTTPRequestHandler):
             self._flux()
         elif chemin == "/api/controle":
             self._controle_etat()
+        elif chemin == "/api/lecteur":
+            try:
+                self._json(_etat_hud_lecteur())
+            except (OSError, RuntimeError, ValueError) as erreur:
+                self._json({"ok": False, "message": str(erreur)[:160]}, 500)
+        elif chemin == "/api/spotify":
+            from urllib.parse import parse_qs, urlsplit
+            inclure_playlists = parse_qs(urlsplit(self.path).query).get(
+                "playlists", [""])[0] == "1"
+            try:
+                self._json(_etat_hud_spotify(inclure_playlists))
+            except Exception as e:
+                from tools.spotify import message_erreur_spotify
+                self._json({"ok": False, "message": message_erreur_spotify(e)}, 502)
         elif chemin in ("/", "/hud.html", "/index.html"):
             self._page()
+        elif chemin in _POLICES:
+            self._police(_POLICES[chemin])
+        elif chemin == "/cad":
+            self._fichier(_PAGE_CAD, "text/html; charset=utf-8")
+        elif chemin in _THREE:
+            self._fichier(_THREE[chemin], "text/javascript; charset=utf-8")
+        elif chemin == "/cad/apercu.stl":
+            from tools import cad
+            self._fichier(cad.chemin_apercu(), "model/stl", cache=False)
+        elif re.fullmatch(r"/cad/apercu/\d{1,2}\.stl", chemin):
+            # Composant N d'une maquette : seul un numero est accepte, jamais un chemin.
+            from tools import cad
+            numero = int(chemin.rsplit("/", 1)[1].split(".")[0])
+            self._fichier(cad.chemin_apercu(numero), "model/stl", cache=False)
+        elif chemin == "/api/cad/etat":
+            from tools import cad
+            self._json(cad.etat_public())
+        elif chemin == "/image":
+            self._fichier(_PAGE_IMAGE, "text/html; charset=utf-8")
+        elif chemin == "/quotidien":
+            self._fichier(_PAGE_QUOTIDIEN, "text/html; charset=utf-8")
+        elif chemin == "/schema":
+            self._fichier(_PAGE_SCHEMA, "text/html; charset=utf-8")
+        elif chemin == "/api/schema/etat":
+            from tools import schema_electronique
+            self._json(schema_electronique.etat_public())
+        elif chemin.startswith("/schema/fichier/"):
+            # Seul un nom de fichier .svg sur (lettres, chiffres, . _ -) d'output/schemas est servi.
+            from tools import schema_electronique
+            nom = chemin[len("/schema/fichier/"):]
+            self._fichier(schema_electronique.chemin_schema(nom), "image/svg+xml")
+        elif chemin == "/api/quotidien/etat":
+            from tools import quotidien
+            self._json(quotidien.etat_public())
+        elif chemin == "/api/image/etat":
+            from tools import images
+            self._json(images.etat_public())
+        elif chemin.startswith("/image/fichier/"):
+            # Seul un nom de fichier sur (lettres, chiffres, . _ -) d'output/images est servi.
+            from tools import images
+            nom = chemin[len("/image/fichier/"):]
+            fichier = images.chemin_image(nom)
+            self._fichier(fichier, images.TYPES.get(Path(nom).suffix.lower(), "image/jpeg"))
+        elif chemin in ("/api/vision/capture.png", "/web/temp/screen_capture.png"):
+            from tools import ecran
+            self._fichier(ecran.chemin_capture_temp(), "image/png", cache=False)
         else:
             self.send_error(404)
 
     def do_POST(self):
         chemin = self.path.split("?", 1)[0]
-        if chemin != "/api/controle":
+        if chemin not in ("/api/controle", "/api/cad/valider", "/api/etude/cours",
+                          "/api/document", "/api/message", "/api/spotify", "/api/lecteur", "/api/confirmation_cloud"):
             self.send_error(404)
             return
+        limites = {"/api/etude/cours": LIMITE_DOCUMENT_OCTETS,
+                   "/api/document": LIMITE_DOCUMENT_OCTETS,
+                   "/api/message": 140 * 1024}
+        limite = limites.get(chemin, 8192)
+        try:
+            taille = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            taille = 0
+        # Lire le corps AVANT toute reponse : sous Windows, fermer une connexion qui
+        # contient encore des donnees non lues la reinitialise (le client recevrait
+        # une erreur reseau au lieu du refus 403/415).
+        corps = self.rfile.read(taille) if 0 < taille <= limite else b""
         if not self._locale():
             return
         # L'en-tete custom provoque un preflight pour toute page tierce : sans
@@ -363,19 +716,101 @@ class _Poignee(BaseHTTPRequestHandler):
         if self.headers.get("X-Jarvis-HUD") != "1":
             self._json({"ok": False, "message": "Requete HUD invalide."}, 403)
             return
+        if taille > limite:
+            message = ("Le fichier dépasse la limite de 100 Mo." if chemin in
+                       ("/api/etude/cours", "/api/document") else
+                       "La requête dépasse la limite autorisée.")
+            self._json({"ok": False, "message": message}, 413)
+            return
+        if taille <= 0:
+            self._json({"ok": False, "message": "Fichier vide ou taille invalide."}, 400)
+            return
+        if chemin == "/api/document":
+            if not self.headers.get("Content-Type", "").lower().startswith(
+                    "application/octet-stream"):
+                self._json({"ok": False, "message": "Contenu binaire requis."}, 415)
+                return
+            from urllib.parse import parse_qs, urlsplit
+            nom = parse_qs(urlsplit(self.path).query).get("nom", [""])[0]
+            try:
+                texte, tronque, avertissement = _extraire_document_depose(nom, corps)
+                self._json({"ok": True, "nom": nom, "texte": texte,
+                            "tronque": tronque, "avertissement": avertissement})
+            except ValueError as erreur:
+                self._json({"ok": False, "message": str(erreur)}, 400)
+            except (OSError, RuntimeError) as erreur:
+                self._json({"ok": False, "message": str(erreur)}, 422)
+            return
+        if chemin == "/api/message":
+            if "application/json" not in self.headers.get("Content-Type", "").lower():
+                self._json({"ok": False, "message": "Corps JSON requis."}, 415)
+                return
+            try:
+                donnees = json.loads(corps.decode("utf-8"))
+                if (not isinstance(donnees, dict)
+                        or set(donnees) not in ({"message"}, {"message", "affichage"})):
+                    raise ValueError("Format de message invalide.")
+                _ajouter_commande(donnees["message"], donnees.get("affichage"))
+                self._json({"ok": True, "message": "Demande transmise à Jarvis."}, 202)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RuntimeError) as erreur:
+                self._json({"ok": False, "message": str(erreur)}, 400)
+            return
+        if chemin == "/api/spotify":
+            if "application/json" not in self.headers.get("Content-Type", "").lower():
+                self._json({"ok": False, "message": "Corps JSON requis."}, 415)
+                return
+            try:
+                donnees = json.loads(corps.decode("utf-8"))
+                resultat = _commander_hud_spotify(donnees)
+                self._json(resultat, 200 if resultat.get("ok") else 400)
+            except (UnicodeDecodeError, json.JSONDecodeError) as e:
+                self._json({"ok": False, "message": f"JSON invalide : {str(e)[:100]}"}, 400)
+            except Exception as e:
+                from tools.spotify import message_erreur_spotify
+                self._json({"ok": False, "message": message_erreur_spotify(e)}, 502)
+            return
+        if chemin == "/api/lecteur":
+            if "application/json" not in self.headers.get("Content-Type", "").lower():
+                self._json({"ok": False, "message": "Corps JSON requis."}, 415)
+                return
+            try:
+                donnees = json.loads(corps.decode("utf-8"))
+                resultat = _commander_hud_lecteur(donnees)
+                self._json(resultat, 200 if resultat.get("ok") else 400)
+            except (UnicodeDecodeError, json.JSONDecodeError) as erreur:
+                self._json({"ok": False, "message": f"JSON invalide : {str(erreur)[:100]}"}, 400)
+            except (OSError, RuntimeError) as erreur:
+                self._json({"ok": False, "message": str(erreur)[:160]}, 502)
+            return
+        if chemin == "/api/etude/cours":
+            if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() \
+                    != "application/pdf":
+                self._json({"ok": False, "message": "Seuls les fichiers PDF sont acceptés."}, 415)
+                return
+            from urllib.parse import parse_qs, urlsplit
+            nom = parse_qs(urlsplit(self.path).query).get("nom", [""])[0]
+            try:
+                message = _interroger_cours_depose(nom, corps)
+                self._json({"ok": True, "message": message})
+            except ValueError as erreur:
+                self._json({"ok": False, "message": str(erreur)}, 400)
+            except (OSError, RuntimeError) as erreur:
+                self._json({"ok": False, "message": str(erreur)}, 502)
+            return
         if "application/json" not in self.headers.get("Content-Type", "").lower():
             self._json({"ok": False, "message": "Corps JSON requis."}, 415)
             return
-        try:
-            taille = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            taille = 0
         if taille <= 0 or taille > 8192:
             self._json({"ok": False, "message": "Taille de requete invalide."}, 400)
             return
         try:
-            donnees = json.loads(self.rfile.read(taille).decode("utf-8"))
-            resultat = _appliquer_controle(donnees)
+            donnees = json.loads(corps.decode("utf-8"))
+            if chemin == "/api/cad/valider":
+                from tools import cad
+                ok, message = cad.valider()
+                resultat = {"ok": ok, "message": message}
+            else:
+                resultat = _appliquer_controle(donnees)
             self._json(resultat, 200 if resultat.get("ok") else 400)
         except Exception as e:
             self._json({"ok": False, "message": str(e)[:160]}, 500)
@@ -411,6 +846,36 @@ class _Poignee(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corps)
 
+    def _fichier(self, fichier, type_contenu, cache=True):
+        """Sert un fichier de la liste fermee ci-dessus (jamais un chemin de la requete)."""
+        try:
+            corps = Path(fichier).read_bytes() if fichier else None
+        except OSError:
+            corps = None
+        if corps is None:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", type_contenu)
+        self.send_header("Content-Length", str(len(corps)))
+        self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def _police(self, fichier):
+        try:
+            corps = fichier.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "font/woff2")
+        self.send_header("Content-Length", str(len(corps)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(corps)
+
     def _flux(self):
         """Une connexion SSE = une file dediee, videe jusqu'a la deconnexion."""
         fil = queue.Queue(maxsize=200)
@@ -433,6 +898,10 @@ class _Poignee(BaseHTTPRequestHandler):
                            "stt": _ETAT["stt"]})
             if _ETAT.get("routage"):
                 self._pousser({"t": "routage", "v": _ETAT["routage"]})
+            if _ETAT.get("phrase_reveil"):
+                self._pousser({"t": "reveil", "phrase": _ETAT["phrase_reveil"]})
+            if _ETAT.get("lecture"):
+                self._pousser({"t": "lecture", **_ETAT["lecture"]})
             if _ETAT.get("budget"):
                 b = _ETAT["budget"]
                 self._pousser({"t": "budget", "cout": b["cout"],
@@ -442,6 +911,9 @@ class _Poignee(BaseHTTPRequestHandler):
                 self._pousser({"t": "hermes", "taches": h["taches"],
                                "tokens": h["tokens"]})
             self._pousser({"t": "micro", "v": _ETAT.get("micro", False)})
+            self._pousser({"t": "focus", "v": _ETAT.get("focus", False)})
+            if _ETAT.get("telemetrie"):
+                self._pousser({"t": "telemetrie", "v": _ETAT["telemetrie"]})
             for evenement in list(_HISTORIQUE):
                 self._pousser(evenement)
 
@@ -468,6 +940,20 @@ class _Poignee(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+def _boucle_telemetrie():
+    """Diffuse en continu la télémétrie matérielle (CPU, RAM, GPU) vers le HUD."""
+    from core import telemetrie
+    while True:
+        try:
+            donnees = telemetrie.recuperer_telemetrie()
+            with _VERROU:
+                _ETAT["telemetrie"] = donnees
+            _diffuser({"t": "telemetrie", "v": donnees})
+        except Exception as e:
+            LOG.debug("Erreur télémétrie HUD : %s", e)
+        time.sleep(1.5)
+
+
 class _Serveur(ThreadingHTTPServer):
     """Serveur HUD silencieux sur les deconnexions clientes (onglet ferme/rechargé)."""
     daemon_threads = True
@@ -482,7 +968,7 @@ class _Serveur(ThreadingHTTPServer):
 def demarrer(ouvrir=True, fenetre="navigateur", ecran=None):
     """Lance le serveur dans un thread daemon et ouvre l'affichage.
 
-    fenetre="app" ouvre une fenetre dediee (Edge ou Chrome en mode application,
+    fenetre="app" ouvre une fenetre dediee (Brave, sinon Edge, en mode application,
     sans onglets), que mettre_au_premier_plan() retrouve a coup sur ;
     "navigateur" ouvre un onglet classique. ecran (mode app) : index de l'ecran
     ou placer la fenetre, 0 = principal puis de gauche a droite, comme l'overlay.
@@ -503,6 +989,9 @@ def demarrer(ouvrir=True, fenetre="navigateur", ecran=None):
     thread = threading.Thread(target=_SERVEUR.serve_forever, daemon=True)
     thread.start()
 
+    thread_telem = threading.Thread(target=_boucle_telemetrie, daemon=True, name="hud-telemetrie")
+    thread_telem.start()
+
     print(f"HUD sur http://127.0.0.1:{PORT}/")
     if ouvrir:
         ouvrir_fenetre()
@@ -513,14 +1002,13 @@ def demarrer(ouvrir=True, fenetre="navigateur", ecran=None):
 
 
 def _navigateur_application():
-    """Edge (present sur Windows 11) ou Chrome, capables d'une fenetre --app."""
+    """Brave, sinon Edge (present sur Windows 11), capables d'une fenetre --app."""
+    from core.ouvrir_web import brave_exe
     candidats = [
+        brave_exe(),
         shutil.which("msedge"),
         os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
         os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
-        shutil.which("chrome"),
-        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
     ]
     return next((c for c in candidats if c and os.path.isfile(c)), None)
 
@@ -761,7 +1249,7 @@ def _scenario():
                 outil(nom_outil, detail)
             time.sleep(0.9)
 
-            # Parole : reponse en ambre.
+            # Parole : reponse de l'assistant.
             etat(PAROLE)
             dire_jarvis(reponse)
             for i in range(30):
@@ -773,7 +1261,7 @@ def _scenario():
 
 
 if __name__ == "__main__":
-    demarrer()
+    demarrer(fenetre="app")
     print("Scenario de demonstration en boucle. Ctrl+C pour quitter.")
     try:
         _scenario()

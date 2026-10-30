@@ -1,13 +1,13 @@
-"""Assistance sur TON vrai navigateur Chrome (Playwright via CDP).
+"""Assistance sur TON vrai navigateur Brave (Playwright via CDP).
 
-Se connecte a un Chrome lance avec --remote-debugging-port (raccourci
-"Chrome + Jarvis") pour t'assister pendant que tu surfes : ouvrir un onglet,
+Se connecte a un Brave lance avec --remote-debugging-port (raccourci
+"Brave + Jarvis") pour t'assister pendant que tu surfes : ouvrir un onglet,
 lire/resumer la page active, gerer les onglets, agir (clic/scroll/champ).
 
 Distinct de la reservation (Partie A) qui, elle, tourne sur un profil Playwright
 SEPARE. Ici c'est ton navigateur de tous les jours.
 
-SECURITE (ton Chrome = toutes tes sessions connectees) :
+SECURITE (ton Brave = toutes tes sessions connectees) :
   - Domaines proteges (banque, impots, sante... dans config.yaml) : LECTURE
     autorisee, mais AUCUNE action (clic/saisie) -> Jarvis te dit de le faire.
   - Jamais de saisie de mot de passe. Achat/paiement detecte -> il te laisse
@@ -29,13 +29,13 @@ from core.util import sans_accents
 
 LOG = logging.getLogger("jarvis")
 
-_BROWSER = None   # navigateur Chrome connecte via CDP
+_BROWSER = None   # navigateur Brave connecte via CDP
 
-_MSG_ABSENT = ("Je n'ai pas reussi a lancer Chrome connecte. Verifie que Google "
-               "Chrome est installe (ou renseigne navigateur.chrome_exe dans "
-               "config.yaml), ou lance le raccourci \"Chrome + Jarvis\".")
+_MSG_ABSENT = ("Je n'ai pas reussi a lancer Brave connecte. Verifie que Brave "
+               "est installe (ou renseigne navigateur.brave_exe dans "
+               "config.yaml), ou lance le raccourci \"Brave + Jarvis\".")
 _MSG_FIREFOX = ("Je ne peux pas lire ni piloter Firefox. Pour que je lise ou agisse sur "
-                "une page, ouvre-la dans le raccourci \"Chrome + Jarvis\".")
+                "une page, ouvre-la dans le raccourci \"Brave + Jarvis\".")
 
 
 def _absent():
@@ -99,22 +99,6 @@ def _resoudre_cible(url="", recherche=""):
     return f"https://www.google.com/search?q={quote_plus(brut)}" if brut else ""
 
 
-def _chrome_exe():
-    """Chemin de chrome.exe (config, sinon emplacements standards Windows)."""
-    p = reglage("navigateur.chrome_exe", "")
-    if p and Path(p).exists():
-        return p
-    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
-                 os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-                 os.environ.get("LOCALAPPDATA", "")):
-        if not base:
-            continue
-        c = Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"
-        if c.exists():
-            return str(c)
-    return None
-
-
 def _port_ouvert(port):
     s = socket.socket()
     s.settimeout(0.5)
@@ -126,27 +110,29 @@ def _port_ouvert(port):
         s.close()
 
 
-def _lancer_chrome(port):
-    """Lance le Chrome dedie (profil « ChromeJarvis ») avec le port de debug.
+def _lancer_brave(port):
+    """Lance le Brave dedie (profil « BraveJarvis ») avec le port de debug.
 
-    Chrome 136+ interdit le debug sur le profil par defaut -> profil separe, comme
-    le raccourci « Chrome + Jarvis ». Renvoie True si le lancement est parti."""
+    Les navigateurs Chromium recents interdisent le debug sur le profil par defaut
+    -> profil separe, comme le raccourci « Brave + Jarvis ».
+    Renvoie True si le lancement est parti."""
     if _port_ouvert(port):          # deja lance par ailleurs
         return True
-    exe = _chrome_exe()
+    from core.ouvrir_web import brave_exe
+    exe = brave_exe()
     if not exe:
-        LOG.warning("navigateur: chrome.exe introuvable")
+        LOG.warning("navigateur: brave.exe introuvable")
         return False
     profil = reglage("navigateur.profil_dir", "") or \
-        str(Path(os.environ.get("LOCALAPPDATA", "")) / "ChromeJarvis")
+        str(Path(os.environ.get("LOCALAPPDATA", "")) / "BraveJarvis")
     try:
         subprocess.Popen([exe, f"--remote-debugging-port={port}",
                           f"--user-data-dir={profil}"],
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
-        LOG.info("navigateur: Chrome dedie lance (port %s, profil %s)", port, profil)
+        LOG.info("navigateur: Brave dedie lance (port %s, profil %s)", port, profil)
         return True
     except Exception:
-        LOG.exception("navigateur: lancement Chrome")
+        LOG.exception("navigateur: lancement Brave")
         return False
 
 
@@ -168,9 +154,9 @@ MOTS_ACHAT = ["acheter", "commander", "payer", "passer la commande",
 
 
 def _connexion(auto=True):
-    """Retourne le navigateur Chrome connecte, ou None.
+    """Retourne le navigateur Brave connecte, ou None.
 
-    Si aucun Chrome n'ecoute le port de debug, en lance un (profil dedie) et
+    Si aucun Brave n'ecoute le port de debug, en lance un (profil dedie) et
     reessaie — plus besoin de lancer le raccourci a la main (auto=False pour
     desactiver ce comportement)."""
     global _BROWSER
@@ -181,14 +167,14 @@ def _connexion(auto=True):
         except Exception:
             _BROWSER = None
     port = int(reglage("navigateur.cdp_port", 9222))
-    # 1) Chrome deja lance avec le port de debug ?
+    # 1) Brave deja lance avec le port de debug ?
     b = _tenter_cdp(port)
     if b is not None:
         return b
-    # 2) Sinon, auto-lancer le Chrome dedie et attendre qu'il reponde (~8 s).
-    # Quand Firefox est le navigateur choisi, Jarvis n'ouvre jamais Chrome de lui-meme.
+    # 2) Sinon, auto-lancer le Brave dedie et attendre qu'il reponde (~8 s).
+    # Quand Firefox est le navigateur choisi, Jarvis n'ouvre jamais Brave de lui-meme.
     from core.ouvrir_web import navigateur_prefere
-    if auto and navigateur_prefere() != "firefox" and _lancer_chrome(port):
+    if auto and navigateur_prefere() != "firefox" and _lancer_brave(port):
         for _ in range(16):
             time.sleep(0.5)
             if _port_ouvert(port):
@@ -277,12 +263,12 @@ def browser_open(url: str = "", recherche: str = "") -> str:
         return f"J'ai ouvert {page.title() or cible}."
     except Exception as e:
         LOG.exception("browser_open")
-        return f"Je n'ai pas pu ouvrir ca ({e})."
+        return f"Je n'ai pas pu ouvrir ça ({e})."
 
 
 @outil(
     nom="browser_current_page",
-    description="Lit l'onglet actif de Chrome (titre, URL et texte) pour repondre a "
+    description="Lit l'onglet actif de Brave (titre, URL et texte) pour repondre a "
                 "'resume cette page', 'qu'est-ce qu'ils disent sur les prix', 'traduis "
                 "ca', 'de quoi parle cette page'. Autorise meme sur les sites proteges "
                 "(lecture seule). Pour le visuel, combine avec capture_screen.",
@@ -295,7 +281,7 @@ def browser_current_page() -> str:
         return _absent()
     page = _page_active(browser)
     if page is None:
-        return "Aucun onglet ouvert dans Chrome."
+        return "Aucun onglet ouvert dans Brave."
     try:
         titre = page.title()
         url = page.url
@@ -312,7 +298,7 @@ def browser_current_page() -> str:
 
 @outil(
     nom="browser_tabs",
-    description="Liste les onglets ouverts dans Chrome, ou bascule vers un onglet. "
+    description="Liste les onglets ouverts dans Brave, ou bascule vers un onglet. "
                 "Pour 'quels onglets sont ouverts', 'passe sur l'onglet YouTube'. "
                 "Pour FERMER des onglets, utilise browser_close_tabs.",
     parametres={
@@ -377,7 +363,7 @@ def _annonce_fermeture(args):
 
 @outil(
     nom="browser_close_tabs",
-    description="Ferme des onglets de Chrome. Pour 'ferme cet onglet', 'ferme tous "
+    description="Ferme des onglets de Brave. Pour 'ferme cet onglet', 'ferme tous "
                 "les onglets YouTube'. Action destructive : confirmation demandee.",
     parametres={
         "type": "object",
@@ -417,7 +403,7 @@ def browser_close_tabs(filtre: str = "") -> str:
 
 @outil(
     nom="browser_interact",
-    description="Agit sur l'onglet actif de Chrome selon une instruction : 'accepte "
+    description="Agit sur l'onglet actif de Brave selon une instruction : 'accepte "
                 "les cookies', 'descends aux commentaires', 'mets la video en pause', "
                 "'clique sur le premier resultat'. Le modele cloud regarde la page et fait UNE "
                 "action. Refuse sur les sites proteges et pour les achats/paiements.",
@@ -484,7 +470,7 @@ def browser_interact(instruction: str) -> str:
             nom_modele=reglage("reservation.modele", "") or "")
         a = act.get("action")
         if a == "achat":
-            return "Ca ressemble a un achat ou un paiement : je te laisse valider toi-meme."
+            return "Ça ressemble a un achat ou un paiement : je te laisse valider toi-meme."
         if a == "bloque":
             return f"Je n'y arrive pas : {act.get('raison', 'raison inconnue')}."
         if a == "fini":

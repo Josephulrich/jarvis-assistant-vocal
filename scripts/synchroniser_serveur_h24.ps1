@@ -353,7 +353,7 @@ if ($Action -eq 'redemarrer_jarvis') {
 `$wrapper = Join-Path `$repo 'scripts\demarrer_jarvis_complet.ps1'
 if (-not (Test-Path -LiteralPath `$wrapper)) { throw 'Wrapper de demarrage introuvable.' }
 `$anciens = @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'uv%'" |
-    Where-Object { [string]`$_.CommandLine -match 'jarvis14\.py|jarvis\.mcp_server' })
+    Where-Object { [string]`$_.CommandLine -match 'jarvis\.py|jarvis_mcp\.mcp_server' })
 foreach (`$p in `$anciens) { Stop-Process -Id `$p.ProcessId -Force -ErrorAction SilentlyContinue }
 Write-Output ('processus arretes=' + `$anciens.Count)
 # Le ngrok lance par pyngrok survit a Jarvis et garde l'adresse publique : le
@@ -373,12 +373,12 @@ Start-ScheduledTask -TaskName `$nom
 `$lance = `$false
 for (`$i = 0; `$i -lt 90 -and -not `$lance; `$i++) {
     Start-Sleep -Seconds 2
-    `$lance = [bool](Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { [string]`$_.CommandLine -match 'jarvis14\.py' })
+    `$lance = [bool](Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { [string]`$_.CommandLine -match 'jarvis\.py' })
 }
 Start-Sleep -Seconds 20
 Unregister-ScheduledTask -TaskName `$nom -Confirm:`$false
 Write-Output ('jarvis_relance=' + `$lance)
-Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { [string]`$_.CommandLine -match 'jarvis14\.py' } |
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { [string]`$_.CommandLine -match 'jarvis\.py' } |
     ForEach-Object { Write-Output ('processus=' + `$_.ProcessId + ' lance=' + `$_.CreationDate.ToString('s') + ' session=' + `$_.SessionId) }
 foreach (`$port in 8765, 8790, 8791) {
     Write-Output ('port_' + `$port + '=' + [bool](Get-NetTCPConnection -State Listen -LocalPort `$port -ErrorAction SilentlyContinue))
@@ -437,7 +437,7 @@ Get-ChildItem -LiteralPath `$demarrage -ErrorAction SilentlyContinue | Where-Obj
     Write-Output ('demarrage=' + `$_.Name)
 }
 Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'uv%' or Name like 'pythonw%'" |
-    Where-Object { [string]`$_.CommandLine -like '*jarvis14.py*' } | ForEach-Object {
+    Where-Object { [string]`$_.CommandLine -like '*jarvis.py*' } | ForEach-Object {
     `$parent = Get-CimInstance Win32_Process -Filter ('ProcessId=' + `$_.ParentProcessId) -ErrorAction SilentlyContinue
     Write-Output ('processus=' + `$_.ProcessId + ' ' + `$_.Name + ' parent=' + `$_.ParentProcessId + ' ' + `$(if (`$parent) { `$parent.Name } else { '(termine)' }) + ' session=' + `$_.SessionId)
 }
@@ -454,7 +454,7 @@ if ($Action -eq 'processus') {
 `$trouve = `$false
 Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'pythonw%' or Name like 'uv%'" | ForEach-Object {
     `$ligne = [string]`$_.CommandLine
-    foreach (`$motif in 'jarvis14.py', 'jarvis_desktop_agent.py', 'main.py\" serve', 'generate-morning-paper') {
+    foreach (`$motif in 'jarvis.py', 'jarvis_desktop_agent.py', 'main.py\" serve', 'generate-morning-paper') {
         if (`$ligne -like ('*' + `$motif.Replace('\"', '') + '*')) {
             `$trouve = `$true
             Write-Output ('processus=' + `$_.ProcessId + ' ' + `$motif.Replace('\"', '') + ' lance=' + `$_.CreationDate.ToString('s'))

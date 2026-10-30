@@ -11,10 +11,10 @@ from .renderer import render_html, write_html
 
 def _browser_candidates() -> list[Path]:
     values = [
+        os.environ.get("PROGRAMFILES", "") + r"\BraveSoftware\Brave-Browser\Application\brave.exe",
+        os.environ.get("PROGRAMFILES(X86)", "") + r"\BraveSoftware\Brave-Browser\Application\brave.exe",
         os.environ.get("PROGRAMFILES", "") + r"\Microsoft\Edge\Application\msedge.exe",
         os.environ.get("PROGRAMFILES(X86)", "") + r"\Microsoft\Edge\Application\msedge.exe",
-        os.environ.get("PROGRAMFILES", "") + r"\Google\Chrome\Application\chrome.exe",
-        os.environ.get("PROGRAMFILES(X86)", "") + r"\Google\Chrome\Application\chrome.exe",
     ]
     return [Path(value) for value in values if value and Path(value).is_file()]
 

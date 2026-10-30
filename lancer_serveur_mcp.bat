@@ -6,7 +6,7 @@ rem raccourci : Claude Desktop lance le serveur lui-meme (stdio). Voir docs/mcp.
 cd /d "%~dp0"
 git pull --ff-only 2>nul
 set JARVIS_MCP_TRANSPORT=http
-"%USERPROFILE%\.local\bin\uv.exe" run python -m jarvis.mcp_server
+"%USERPROFILE%\.local\bin\uv.exe" run python -m jarvis_mcp.mcp_server
 echo.
 echo Le serveur MCP s'est arrete. Vous pouvez fermer cette fenetre.
 pause

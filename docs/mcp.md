@@ -6,7 +6,7 @@ Agent, MCP Inspector...). Le serveur tourne **independamment** de l'assistant
 vocal : les deux peuvent tourner en meme temps.
 
 ```bash
-uv run python -m jarvis.mcp_server
+uv run python -m jarvis_mcp.mcp_server
 ```
 
 Reutilise le registre d'outils (`tools/`) : chaque outil marque `mcp_expose=True`
@@ -60,7 +60,7 @@ Edite `claude_desktop_config.json` (Windows :
     "jarvis": {
       "command": "uv",
       "args": ["run", "--directory", "C:\\Users\\ton-utilisateur\\jarvis-vocal",
-               "python", "-m", "jarvis.mcp_server"]
+               "python", "-m", "jarvis_mcp.mcp_server"]
     }
   }
 }
@@ -79,12 +79,12 @@ serveur :
   "name": "jarvis",
   "command": "uv",
   "args": ["run", "--directory", "C:\\Users\\ton-utilisateur\\jarvis-vocal",
-           "python", "-m", "jarvis.mcp_server"]
+           "python", "-m", "jarvis_mcp.mcp_server"]
 }
 ```
 
 (Adapte le chemin. Si Hermes attend une simple ligne de commande, utilise
-`uv run --directory C:\Users\ton-utilisateur\jarvis-vocal python -m jarvis.mcp_server`.)
+`uv run --directory C:\Users\ton-utilisateur\jarvis-vocal python -m jarvis_mcp.mcp_server`.)
 
 ## Client distant (HTTP/SSE)
 
@@ -110,7 +110,7 @@ desktop locaux.)
 ## Test rapide (MCP Inspector)
 
 ```bash
-npx @modelcontextprotocol/inspector uv run --directory C:\Users\ton-utilisateur\jarvis-vocal python -m jarvis.mcp_server
+npx @modelcontextprotocol/inspector uv run --directory C:\Users\ton-utilisateur\jarvis-vocal python -m jarvis_mcp.mcp_server
 ```
 
 Dans l'inspecteur, appelle `allumer_lumiere` avec `{"piece": "chambre",

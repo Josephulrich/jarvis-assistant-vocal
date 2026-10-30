@@ -81,6 +81,7 @@ def installer_dependances():
     subprocess.run([str(py), "-m", "playwright", "install", "chromium"], cwd=RACINE, check=False)
 
 
+
 def relancer_dans_venv():
     py = python_venv()
     if py and Path(py) != Path(sys.executable):
@@ -188,8 +189,9 @@ def test_micro_et_bienvenue():
         from core.voix import definir_parleur  # noqa
         # Utilise le meme chemin TTS que l'assistant.
         import importlib
-        tts = importlib.import_module("core.tts").tts()
-        res = tts.synthetiser("Bonjour, je suis Jarvis. Installation terminee !")
+        module_tts = importlib.import_module("core.tts")
+        tts = module_tts.tts()
+        res = tts.synthetiser(module_tts.prononcer("Bonjour, je suis Jarvis. Installation terminee !"))
         if res is not None:
             import sounddevice as sd
             audio, freq = res
@@ -237,7 +239,7 @@ def main():
     test_micro_et_bienvenue()
 
     dire_titre("Termine !")
-    print("Lance Jarvis :  double-clic sur lancer_jarvis.bat, ou  uv run python jarvis14.py")
+    print("Lance Jarvis :  double-clic sur lancer_jarvis.bat, ou  uv run python jarvis.py")
     print("               (puis dis « Hey Jarvis »)")
     print("Un souci ? Diagnostic :  python scripts/doctor.py")
 

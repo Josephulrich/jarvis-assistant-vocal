@@ -107,8 +107,9 @@ def ouvrir_application(nom: str) -> str:
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["pause", "stop", "suivant", "precedent", "muet"],
-                "description": "Action a effectuer",
+                "enum": ["pause", "stop", "suivant", "precedent", "muet", "monter", "baisser"],
+                "description": "Action a effectuer (monter / baisser : volume du lecteur "
+                               "de Jarvis s'il joue, sinon du systeme)",
             }
         },
         "required": ["action"],
@@ -128,9 +129,19 @@ def controler_media(action: str) -> str:
     if distant is not None:
         return distant
 
+    # Le lecteur de Jarvis (mpv.net) d'abord : commande directe et etat verifiable.
+    from tools import lecteur
+    resultat = lecteur.commande_transport(action)
+    if resultat is not None:
+        return resultat
+
     fois = 5 if action in ("monter", "baisser") else 1
     _presser(_TOUCHES[action], fois)
-    return f"Fait : {action}."
+    # Une touche multimedia ne renvoie aucun accuse : on ne pretend pas que ca a marche.
+    libelles = {"pause": "lecture/pause", "stop": "stop", "suivant": "piste suivante",
+                "precedent": "piste precedente", "muet": "muet"}
+    return (f"J'ai envoye la touche {libelles.get(action, action)} a Windows. Aucun lecteur "
+            "de Jarvis n'est ouvert : si rien ne joue, demande-moi « mets de la musique ».")
 
 
 @outil(

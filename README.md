@@ -34,7 +34,7 @@ ESP32 avec audio ou Pi Zero ([options et fonctionnement](docs/satellite.md) ·
 
 **🖥️ Serveur sans écran + poste principal.** Jarvis peut tourner 24 h/24 sur un
 ancien PC sans écran, tandis qu'un agent Windows authentifié déporte le micro, le
-son, les applications, Chrome, OBS, la webcam, les gestes et le contrôle Astra vers
+son, les applications, Brave, OBS, la webcam, les gestes et le contrôle Astra vers
 le PC utilisé au quotidien ([guide complet](docs/poste_principal_windows.md)).
 
 > **Pas de deuxième ordinateur ?** Un seul PC reste la solution la plus simple.
@@ -50,23 +50,36 @@ le PC utilisé au quotidien ([guide complet](docs/poste_principal_windows.md)).
 ## ✨ Fonctionnalités
 
 - 🎙️ **Tout à la voix** — mot d'activation (openWakeWord), transcription locale (Whisper), réponses parlées
+- ✋ **Interruption à la voix** — pendant qu'il parle, dis « stop », « attends » ou « tais-toi » : il se tait et t'écoute. Un annuleur d'écho retire sa propre voix du micro, il ne se coupe donc pas lui-même ([docs/interruption.md](docs/interruption.md))
+- 🛠️ **CAO à la voix** — pièce simple modélisée avec CadQuery (Docker), aperçu 3D dans le HUD, discussion puis fichier **STEP seulement après validation** ; visserie à filetage réel, vue éclatée 3 axes ; objet complexe cherché sur GrabCAD ([docs/cad.md](docs/cad.md))
+- ⚡ **Schémas électroniques à la voix** — « fais-moi le schéma d'une commande de MOSFET » : vrais symboles normalisés IEC (SchemDraw), jamais de blocs ; schéma refusé et corrigé s'il est illisible (chevauchement, fil qui pend, borne en l'air) ; modifiable à la voix (« ajoute une résistance de pull-up ») ; SVG dans `output/schemas/` et vue HUD ([docs/schemas.md](docs/schemas.md))
+- 🧊 **Visualiseur 3D universel** — STEP/STP (pièces nommées), IGES, BREP, STL, OBJ, PLY, OFF et archives zip, en filaire dans le HUD avec vue éclatée ([docs/cad.md](docs/cad.md#visualiseur-3d-universel))
+- 📂 **Fichiers locaux** — recherche tolérante sur le PC (« mon avis d'imposition » trouve `Avis_d_impot_2026…`), dossiers prioritaires, index SQLite optionnel, **le PC d'abord, Internet seulement si tu le demandes** ; lecture audio/vidéo (mpv.net), images, PDF, DOCX ([docs/fichiers.md](docs/fichiers.md))
+- 📑 **Datasheets et documentation** — « quelle est la tension max ? » : Jarvis ouvre la doc du PC, répond **avec la page et la section**, et ouvre le PDF à cette page ([docs/fichiers.md](docs/fichiers.md#consulter-une-documentation-datasheet-manuel-notice))
+- 🔎 **OCR** — texte des images et des PDF scannés, français et anglais, 100 % local (Tesseract) ([docs/fichiers.md](docs/fichiers.md#texte-des-images-et-des-pdf-scannés-ocr))
+- 🎨 **Génération d'images** — FLUX.1-dev via l'API NVIDIA, vue image dans le HUD, clé dans `.env` avec alerte avant expiration, erreurs honnêtes ([docs/images.md](docs/images.md))
+- 🍳 **Assistant du quotidien** — recettes, courses, shopping et lieux par recherche web, **sans ville supposée** (« je suis à Lyon maintenant ») et avec un rayon ; ne prétend jamais connaître un prix en temps réel ([docs/quotidien.md](docs/quotidien.md))
+- ✅ **Tâches et notes** — « ajoute… à ma liste », « rappelle-moi de… », « j'ai fini… », « qu'est-ce que j'ai à faire ? » ; SQLite local, rien n'est effacé pour de bon ([docs/taches.md](docs/taches.md))
+- 📚 **Compagnon d'étude** — questions de révision depuis un cours local, générées par Ollama ([guide](docs/etude.md))
+- ⏱️ **Suivi du temps** — sessions client persistantes et export CSV local pour facturation ([guide](docs/suivi_temps.md))
+- 🎯 **Mode concentration Windows** — notifications toast réversibles, Pomodoro, musique et HUD rouge ([guide](docs/mode_focus.md))
 - 👁️ **Vision de l'écran** — « c'est quoi cette erreur ? », « lis ça », « traduis » (capture → LLM)
 - 💡 **Domotique** — Philips Hue (allumer, luminosité, couleur), ambiances/scènes
 - 🎬 **Streaming** — contrôle d'OBS (direct, enregistrement, scènes, replay)
 - 🖥️ **Contrôle PC** — lancer des apps, média/volume, stats GPU/CPU/RAM en direct
-- 🧩 **Corps Windows déporté** — ancien PC serveur sans écran, nouveau PC principal pour l'audio, l'écran, Astra, Chrome, OBS et les gestes ([installation](docs/poste_principal_windows.md))
+- 🧩 **Corps Windows déporté** — ancien PC serveur sans écran, nouveau PC principal pour l'audio, l'écran, Astra, Brave, OBS et les gestes ([installation](docs/poste_principal_windows.md))
 - 📅 **Agenda** — Google Agenda sur **tous** tes agendas (y compris abonnés iCal), création/suppression avec confirmation
-- 📧 **Mail** — résumés Gmail et rédaction
+- 📧 **Mail** — lecture seule, triage local par urgence (opt-in) et rédaction de brouillons sans envoi ([guide](docs/mail_triage.md))
 - 💬 **Discord** — mentions + récap des messages du jour
 - 📸 **Instagram** — abonnés & vues des vidéos vs la veille (multi-comptes)
 - 🍽️ **Réservations web** — réserve resto/rendez-vous via un vrai navigateur (Playwright)
-- 🌐 **Assistant navigateur** — résume/traduit l'onglet actif, gère les onglets, agit sur les pages (ton vrai Chrome)
+- 🌐 **Assistant navigateur** — résume/traduit l'onglet actif, gère les onglets, agit sur les pages (ton vrai Brave)
 - 📞 **Appels téléphoniques** — Twilio : jouer un message, ou une vraie conversation temps réel
 - 🧠 **Mémoire long terme** — retient tes préférences, tes proches, tes projets
 - 📱 **Pont iPhone** — envoie idées/notes et commandes depuis l'app Raccourcis (Siri comme télécommande à distance)
-- 🎭 **Personnalités** — majordome sarcastique, neutre, concis — changeable à la voix
+- 🎭 **Personnalités** — majordome sarcastique, neutre, concis — changeable à la voix ; quelle que soit la personnalité, Jarvis sait **qui l'a créé** (toi, jamais une entreprise)
 - 🏠 **Présence** — ping ton téléphone, déclenche des scènes quand tu pars/reviens
-- 🚀 **Démarrage & scènes automatiques** — lance Jarvis et sa chaîne locale à l'ouverture de session, joue un brief météo/agenda au premier démarrage de la journée et prépare une extinction propre
+- 🚀 **Démarrage & scènes automatiques** — lance Jarvis et sa chaîne locale à l'ouverture de session, joue un brief météo/agenda au premier démarrage et permet un planificateur opt-in pour les briefs et réunions ([guide](docs/proactivite.md))
 - 🌤️ **Utilitaires** — météo, minuteurs, heure/date
 - 🔌 **Serveur MCP** — expose les outils domotique/PC à tout client MCP (Claude Desktop, Hermes…)
 - 🎬 **Hub de contenu** — vault d'inspirations Insta/TikTok (télécharge, transcrit, indexe), idées & scripts générés, ingestion YouTube ([docs/hub_contenu.md](docs/hub_contenu.md))
@@ -107,8 +120,13 @@ flowchart LR
 
     TOOLS -.-> HOME[💡 Hue / 🎬 OBS / 🖥️ PC]
     TOOLS -.-> NET[📅 Agenda / 📧 Mail / 💬 Discord / 📸 Instagram]
-    TOOLS -.-> CDP[🌐 Chrome via CDP]
+    TOOLS -.-> CDP[🌐 Brave via CDP]
     TOOLS -.-> TW[📞 Appels Twilio]
+    TOOLS -.-> CAD[🛠️ CadQuery Docker<br/>aperçu 3D · STEP]
+    TOOLS -.-> FIC[📂 Fichiers · OCR · datasheets]
+    TOOLS -.-> IMG[🎨 Images NVIDIA]
+    SPK -.->|référence de l'annuleur d'écho| STOP[✋ « stop » par-dessus Jarvis]
+    Mic --> STOP
     TOOLS -.->|délègue la réflexion| HERMES[🧠 Hermes<br/>agent délibératif local]
     TOOLS -.-> MCP[[🔌 Serveur MCP]]
     HERMES -.->|lit les outils sûrs| MCP
@@ -142,7 +160,13 @@ les **features à vision comme le navigateur & les réservations restent cloud r
 **Matériel local (honnête) :** Whisper `medium` ≈ 2–3 Go VRAM, `qwen3.5:4b` (Q4) ≈ 3 Go —
 une carte **6 Go** (RTX 2060/3060) fait tourner les deux confortablement. Le `qwen3.5:9b`
 (~6 Go) demande plus de marge. Piper est temps réel sur CPU. `python scripts/doctor.py`
-conseille le modèle selon ta VRAM.
+conseille le modèle selon ta VRAM. La CAO utilise `qwen3:8b` et `qwen2.5-coder:7b` : sur
+une carte **8 Go** (RTX 4070), Jarvis décharge le modèle de conversation pendant la
+conception ([docs/cad.md](docs/cad.md#mémoire-graphique-8-go)).
+
+**Briques optionnelles :** Docker Desktop (CAO), mpv.net (audio/vidéo), Tesseract (OCR),
+clé NVIDIA (images, seule fonction cloud de cette liste). Sans elles, l'outil concerné
+explique ce qui manque au lieu d'échouer en silence.
 
 ## 🚀 Installation Windows en un clic
 
@@ -164,7 +188,7 @@ Prérequis : **Python 3.13**, [uv](https://docs.astral.sh/uv/), Windows 11, un m
 uv sync
 uv run playwright install chromium        # pour les réservations / le navigateur
 copy config.example.yaml config.yaml      # puis remplis ce dont tu as besoin
-uv run python jarvis14.py
+uv run python jarvis.py
 ```
 
 Dis **« Hey Jarvis »**. Il faut soit la clé API du fournisseur cloud sélectionné
@@ -212,7 +236,7 @@ de contenus), `securite.toujours` (autorisations N2 mémorisées), `budget.prix`
 | Détection de présence | [docs/presence.md](docs/presence.md) |
 | Bot Discord | [docs/discord.md](docs/discord.md) |
 | Appels Twilio | [docs/appels.md](docs/appels.md) |
-| Navigateur (Chrome CDP) | [docs/navigateur.md](docs/navigateur.md) |
+| Navigateur (Brave CDP) | [docs/navigateur.md](docs/navigateur.md) |
 | Réservations web | [docs/reservation.md](docs/reservation.md) |
 | Instagram | [docs/instagram.md](docs/instagram.md) |
 | Serveur MCP | [docs/mcp.md](docs/mcp.md) |
@@ -233,6 +257,13 @@ de contenus), `securite.toujours` (autorisations N2 mémorisées), `budget.prix`
 | **Google Home / Nest** *(⚠️ expérimental)* | [docs/google_home.md](docs/google_home.md) |
 | **Alexa / Echo** *(via API non officielle)* | [docs/alexa.md](docs/alexa.md) |
 | **Latence perçue (UX)** | [docs/latency.md](docs/latency.md) |
+| **Interruption à la voix (annuleur d'écho)** | [docs/interruption.md](docs/interruption.md) |
+| **CAO, aperçu 3D et visualiseur STEP/STL** | [docs/cad.md](docs/cad.md) |
+| **Schémas électroniques (SchemDraw)** | [docs/schemas.md](docs/schemas.md) |
+| **Fichiers locaux, datasheets et OCR** | [docs/fichiers.md](docs/fichiers.md) |
+| **Génération d'images (NVIDIA FLUX.1-dev)** | [docs/images.md](docs/images.md) |
+| **Assistant du quotidien** | [docs/quotidien.md](docs/quotidien.md) |
+| **Tâches et notes** | [docs/taches.md](docs/taches.md) |
 
 ## 🛡️ Éthique & Sécurité
 
@@ -247,6 +278,9 @@ La confiance est intégrée, pas rajoutée :
 - **Niveaux de permission N1/N2/N3** : chaque outil a un niveau — **N1** sûr (auto, local + iPhone), **N2** sensible (confirmation ; « toujours autoriser » révocable), **N3** critique (confirmation à chaque fois, jamais mémorisable, **jamais à distance**). Extinction du PC, mails, appels, réservations = N3.
 - **Pont iPhone** : à distance, seuls les outils **sûrs (N1)** s'exécutent ; toute action sensible est refusée (« à faire à la voix à la maison »). Un token volé ne peut qu'allumer/éteindre des lumières.
 - **Cloisonnement Hermes** : Hermes lit le Vault et les outils **en lecture seule**, écrit uniquement des brouillons — **aucun credential** dans son environnement.
+- **Jamais de faux succès** : Jarvis ne dit « c'est fait » qu'après le résultat réel de l'outil ; sinon il dit ce qui a échoué et pourquoi.
+- **Le PC avant Internet** : une recherche de fichier reste locale ; le web n'est proposé que si rien n'est trouvé, et seulement sur ton accord.
+- **Identité honnête** : Jarvis se présente comme l'assistant créé par son utilisateur, jamais comme un produit de Microsoft, OpenAI, Alibaba ou d'une autre entreprise.
 
 ## 🗺️ Roadmap
 
@@ -262,7 +296,14 @@ La confiance est intégrée, pas rajoutée :
 - [ ] **Clients satellites économiques** : ancien téléphone Android et ESP32 audio, sur le même protocole sans déplacer le cerveau hors du PC
 - [ ] **Connecteurs cloud économiques optionnels** : Gemini (niveau gratuit) et DeepSeek, avec appels d'outils testés, suivi des coûts et repli local sur quota épuisé
 - [ ] Contrôle des lampes vidéo Godox (aujourd'hui Hue seulement)
-- [x] Notes / idées (+ pont iPhone via Raccourcis) — rappels programmés à venir
+- [x] Notes / idées (+ pont iPhone via Raccourcis)
+- [x] **Tâches et notes** locales (SQLite) : ajouter, cocher, retirer, remettre — rappels à heure fixe à venir
+- [x] **CAO à la voix** : aperçu 3D, validation avant STEP, visserie filetée, vue éclatée, bibliothèque GrabCAD
+- [x] **Visualiseur 3D universel** (STEP, IGES, BREP, STL, OBJ, PLY, OFF)
+- [x] **Schémas électroniques** normalisés (SchemDraw), modifiables à la voix
+- [x] **Fichiers locaux** : recherche tolérante, lecture média/PDF/DOCX, OCR, consultation de datasheets avec page
+- [x] **Génération d'images** (NVIDIA FLUX.1-dev) et **assistant du quotidien**
+- [x] **Interruption à la voix** avec annulation d'écho — validée sur micro simulé, à confirmer sur matériel réel
 - [ ] Adaptateur générique de réveil/alimentation avec vérification d'état robuste
 - [ ] TTS en streaming phrase par phrase (voir [docs/latency.md](docs/latency.md))
 - [ ] Boucle navigateur en 100 % local : la vision de `qwen3.5` lit déjà le texte des boutons (testé) — reste à valider le pilotage complet

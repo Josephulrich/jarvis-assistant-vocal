@@ -30,7 +30,7 @@ courte **avant** de lancer l'outil et le tour LLM suivant. Le silence est l'enne
 la latence.
 
 ```python
-# jarvis14.py — repondre(), quand le LLM demande un outil "lent"
+# jarvis.py — repondre(), quand le LLM demande un outil "lent"
 if (not accuse_donne and any(n in registre.noms_lents() for n in noms)):
     accuse_donne = True
     fil_accuse = threading.Thread(
@@ -54,7 +54,7 @@ la personnalité active.
 # Idée : phrase_attente devient une liste, et on pioche
 import random
 ATTENTE = {
-    "jarvis_sarcastique": ["Un instant.", "J'y suis presque.", "Deux secondes, monsieur."],
+    "jarvis_sarcastique": ["Un instant.", "J'y suis presque.", "Deux secondes."],
     "neutre":             ["Un instant.", "Je m'en occupe.", "Ça arrive."],
 }
 def phrase_attente(mode):
@@ -68,7 +68,7 @@ phrase**. L'infrastructure existe déjà dans le projet — il reste à la branc
 flux (streaming) du LLM au lieu d'attendre la réponse entière.
 
 ```python
-# jarvis14.py — dire_en_flux() découpe un générateur de fragments et parle au fil de l'eau
+# jarvis.py — dire_en_flux() découpe un générateur de fragments et parle au fil de l'eau
 def dire_en_flux(morceaux):
     tampon = ""
     for fragment in morceaux:              # <- fragments du LLM en streaming

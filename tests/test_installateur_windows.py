@@ -32,7 +32,7 @@ class InstallateurTest(unittest.TestCase):
 
     def test_lanceur_garde_la_mise_a_jour_et_uv(self):
         self.assertIn("git pull --ff-only", LANCEUR)
-        self.assertIn('"%UV%" run python jarvis14.py', LANCEUR)
+        self.assertIn('"%UV%" run python jarvis.py', LANCEUR)
 
     def test_scripts_batch_en_ascii_et_crlf_imposes(self):
         attributs = (ROOT / ".gitattributes").read_text(encoding="utf-8")

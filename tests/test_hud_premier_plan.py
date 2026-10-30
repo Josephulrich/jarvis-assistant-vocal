@@ -110,8 +110,8 @@ class FenetreTest(unittest.TestCase):
 
 class JarvisPrincipalTest(unittest.TestCase):
     def test_le_mot_d_activation_declenche_la_mise_devant(self):
-        # jarvis14 est trop lourd a importer (micro, Whisper) : controle statique.
-        source = (ROOT / "jarvis14.py").read_text(encoding="utf-8")
+        # jarvis est trop lourd a importer (micro, Whisper) : controle statique.
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         self.assertIn('config.reglage("hud.premier_plan_au_reveil", True)', source)
         self.assertIn('args=("mettre_au_premier_plan",)', source)
         self.assertIn('config.reglage("hud.fenetre", "app")', source)

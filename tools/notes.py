@@ -1,11 +1,12 @@
-"""Notes de Jarvis : tes idees de contenu, courses, taches... en markdown.
+"""Notes de Jarvis : tes idees de contenu, courses, taches...
 
-Chaque categorie est un fichier de notes/ (idees.md, courses.md, taches.md...).
-Une note = une ligne horodatee avec sa source (voix, iPhone...). Le dossier notes/
-n'est pas versionne (donnees perso).
+Stockees localement dans la base de core/taches.py (donnees/taches.sqlite, jamais
+versionnee) : « courses » et « taches » deviennent des taches a cocher, le reste (idees,
+notes...) des notes. Une note garde sa date et sa source (voix, iPhone...).
 
-Alimente par la voix ("note cette idee...") et par le pont iPhone (core.pont_iphone).
-Outils vocaux : sortir_idee (pioche au hasard), notes_du_jour (resume du jour).
+Alimente par la voix ("note que...", "note cette idee...") et par le pont iPhone
+(core.pont_iphone). Outils vocaux : noter, sortir_idee (pioche au hasard), notes_du_jour.
+Lister, cocher, retirer : tools/taches.py.
 """
 import datetime as dt
 import logging
@@ -16,7 +17,6 @@ from core.registre import outil
 from core.util import sans_accents
 
 LOG = logging.getLogger("jarvis")
-_RACINE = Path(__file__).resolve().parent.parent
 
 CATEGORIES = {
     "idees": ["idee", "contenu", "video", "reel", "post", "script", "sujet", "concept"],
@@ -26,16 +26,11 @@ CATEGORIES = {
 DEFAUT = "idees"
 
 
-def _dossier():
-    d = _RACINE / "notes"
-    d.mkdir(exist_ok=True)
-    return d
-
-
 def _fichier(categorie):
+    """Nom normalise de la categorie (sous forme de chemin, pour .stem)."""
     cat = sans_accents(categorie or DEFAUT).lower().strip() or DEFAUT
     cat = "".join(c for c in cat if c.isalnum() or c == "_") or DEFAUT
-    return _dossier() / f"{cat}.md"
+    return Path(f"{cat}.md")
 
 
 def categoriser(contenu):
@@ -48,36 +43,23 @@ def categoriser(contenu):
 
 
 def ajouter_note(contenu, categorie=None, source="voix"):
-    """Ajoute une note horodatee. Renvoie (categorie, ligne)."""
+    """Ajoute une note (ou une tache pour « courses » / « taches ») a la base locale.
+    Renvoie (categorie, ligne lisible)."""
+    from core import taches
     contenu = (contenu or "").strip()
     if not contenu:
         return None, ""
-    cat = (categorie or "").strip() or categoriser(contenu)
-    cat = _fichier(cat).stem
-    horo = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    ligne = f"- [{horo}] {contenu} _(via {source})_\n"
-    f = _fichier(cat)
-    with f.open("a", encoding="utf-8") as fh:
-        fh.write(ligne)
+    cat = _fichier((categorie or "").strip() or categoriser(contenu)).stem
+    genre = "tache" if cat in ("courses", "taches") else "note"
+    element = taches.ajouter(contenu, genre, cat, source)
+    horo = dt.datetime.fromtimestamp(element.cree).strftime("%Y-%m-%d %H:%M")
     LOG.info("note ajoutee (%s, via %s) : %s", cat, source, contenu[:80])
-    return cat, ligne
+    return cat, f"- [{horo}] {contenu} _(via {source})_\n"
 
 
-def _lignes(categorie):
-    f = _fichier(categorie)
-    if not f.exists():
-        return []
-    return [l.rstrip("\n") for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
-
-
-def _texte_note(ligne):
-    """Extrait le contenu d'une ligne '- [date] contenu _(via x)_'."""
-    t = ligne
-    if "]" in t:
-        t = t.split("]", 1)[1]
-    if "_(via" in t:
-        t = t.split("_(via", 1)[0]
-    return t.strip(" -")
+def _elements(categorie):
+    from core import taches
+    return taches.elements(liste=categorie, faits=None)
 
 
 # ------------------------------------------------------------------- outils
@@ -90,12 +72,11 @@ def _texte_note(ligne):
     mcp_expose=False,
 )
 def sortir_idee() -> str:
-    lignes = _lignes("idees")
-    if not lignes:
+    idees = _elements("idees")
+    if not idees:
         return ("Tu n'as pas encore d'idees notees. Envoie-m'en depuis ton iPhone ou "
                 "dis 'note cette idee : ...'.")
-    idee = _texte_note(random.choice(lignes))
-    return f"Voila une idee a creuser : {idee}"
+    return f"Voila une idee a creuser : {random.choice(idees).texte}"
 
 
 @outil(
@@ -105,12 +86,9 @@ def sortir_idee() -> str:
     mcp_expose=False,
 )
 def notes_du_jour() -> str:
-    auj = dt.datetime.now().strftime("%Y-%m-%d")
-    trouve = []
-    for f in _dossier().glob("*.md"):
-        for ligne in _lignes(f.stem):
-            if f"[{auj}" in ligne:
-                trouve.append(f"{f.stem} : {_texte_note(ligne)}")
+    from core import taches
+    minuit = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
+    trouve = [f"{e.liste} : {e.texte}" for e in taches.elements(faits=None, depuis=minuit)]
     if not trouve:
         return "Tu n'as rien note aujourd'hui."
     apercu = " ; ".join(trouve[:8])
@@ -119,22 +97,23 @@ def notes_du_jour() -> str:
 
 @outil(
     nom="noter",
-    description="Enregistre une note/idee que l'utilisateur dicte. Pour 'note cette "
-                "idee : ...', 'ajoute a mes courses : ...', 'rappelle-moi de ...'. "
-                "Choisis la categorie (idees, courses, taches) selon le contenu.",
+    description="Enregistre une note/idee que l'utilisateur dicte. Pour 'note que ...', 'note "
+                "cette idee : ...', 'ajoute a mes courses : ...'. Choisis la categorie (notes, "
+                "idees, courses, taches) selon le contenu.",
     parametres={
         "type": "object",
         "properties": {
             "contenu": {"type": "string", "description": "Le texte de la note."},
             "categorie": {"type": "string",
-                          "description": "idees, courses, taches... (optionnel, devine sinon)."},
+                          "description": "notes, idees, courses, taches... (optionnel, devine sinon)."},
         },
         "required": ["contenu"],
     },
     mcp_expose=False,
+    final=True,
 )
 def noter(contenu: str, categorie: str = "") -> str:
     cat, _ = ajouter_note(contenu, categorie, source="voix")
     if not cat:
         return "Je n'ai rien a noter."
-    return f"C'est note dans {cat}."
+    return f"C'est note dans {'tes notes' if cat == 'notes' else cat} : {contenu.strip()}."

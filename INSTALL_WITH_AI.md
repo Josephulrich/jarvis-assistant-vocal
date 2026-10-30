@@ -44,7 +44,7 @@ débutant complet.
    dépendances, me demande mes clés (mode cloud) ou vérifie Ollama (mode local), teste
    tout, et finit par une phrase de bienvenue.
 4. Si l'installateur bloque, diagnostiquer avec `python scripts/doctor.py`.
-5. Lancer l'assistant : `uv run python jarvis14.py` (ou `python jarvis14.py`), puis dire
+5. Lancer l'assistant : `uv run python jarvis.py` (ou `python jarvis.py`), puis dire
    « Hey Jarvis ».
 
 **Les 10 erreurs les plus fréquentes (utilise-les pour me dépanner, ne devine pas) :**

@@ -57,6 +57,9 @@ dependencies = [
     "truststore>=0.10.4",
     "twilio>=9.10.9",
     "websockets>=17.0.1",
+    "pytesseract>=0.3.13",
+    "pypdfium2>=5.14.0",
+    "schemdraw>=0.23",
 ]
 
 [project.scripts]
@@ -67,3 +70,8 @@ generate-morning-paper = "jarvis_vocal.signal_matin_cli:main"
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

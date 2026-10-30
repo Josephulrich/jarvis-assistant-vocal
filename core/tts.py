@@ -1,7 +1,7 @@
 """Abstraction de la synthese vocale (TTS) : cloud ou local, meme interface.
 
 Chaque provider expose `synthetiser(texte)` qui renvoie (audio_int16, frequence)
-ou None. jarvis14 se charge de JOUER l'audio (avec sa gestion d'interruption) et
+ou None. jarvis se charge de JOUER l'audio (avec sa gestion d'interruption) et
 retombe sur la voix Windows (SAPI) si le provider renvoie None.
 
   - ElevenLabsProvider : cloud (qualite max), voix configurable.
@@ -35,6 +35,67 @@ LOG = logging.getLogger("jarvis")
 _RACINE = Path(__file__).resolve().parent.parent
 
 
+# Prononciations corrigees pour la synthese seulement (le texte affiche ne change
+# pas). En francais, le « s » final d'« Jarvis » est muet pour eSpeak/Piper : on
+# ecrit donc « Jarvisse » a la voix. Surchargeable par tts.prononciations.
+PRONONCIATIONS = {"Jarvis": "Jarvisse"}
+
+
+# Mots ecrits sans accent (messages du code, reponses du modele) que Piper lirait mal :
+# « ca » devient « ka ». Seulement des mots qui N'EXISTENT PAS sans accent en francais :
+# jamais « ou » / « a » / « la » (ambigus), jamais un sigle en majuscules (« CA »).
+ACCENTS = {
+    "ca": "ça", "deja": "déjà", "voila": "voilà", "ecran": "écran", "ecrans": "écrans",
+    "etait": "était", "etaient": "étaient", "etre": "être", "tres": "très", "apres": "après",
+    "reponse": "réponse", "reponses": "réponses", "resultat": "résultat", "resultats": "résultats",
+    "probleme": "problème", "problemes": "problèmes", "systeme": "système", "modele": "modèle",
+    "modeles": "modèles", "fenetre": "fenêtre", "memoire": "mémoire", "desole": "désolé",
+    "desolee": "désolée", "reussi": "réussi", "verifie": "vérifie", "verifier": "vérifier",
+    "verifiee": "vérifiée", "telechargements": "téléchargements", "generee": "générée",
+    "generees": "générées", "enregistree": "enregistrée", "enregistrees": "enregistrées",
+    "affichee": "affichée", "creee": "créée", "creees": "créées", "prete": "prête",
+    "premiere": "première", "derniere": "dernière", "etape": "étape", "etapes": "étapes",
+    "electrique": "électrique", "frequence": "fréquence", "temperature": "température",
+    "numero": "numéro", "interieur": "intérieur", "exterieur": "extérieur",
+    "kilometres": "kilomètres", "metres": "mètres", "evenement": "événement",
+    "securite": "sécurité", "eclatee": "éclatée", "piece": "pièce", "pieces": "pièces",
+    "connecte": "connecté", "termine": "terminé", "regle": "réglé", "lumiere": "lumière",
+    "lumieres": "lumières", "musee": "musée", "cle": "clé", "cles": "clés", "deconnecte": "déconnecté",
+    "previens": "préviens", "previent": "prévient", "reessaie": "réessaie", "televiseur": "téléviseur",
+    "pret": "prêt", "accedes": "accèdes", "acces": "accès", "succes": "succès", "interessant": "intéressant",
+}
+
+
+def restaurer_accents(texte):
+    """« Je cherche ca » -> « Je cherche ça » (casse gardee : « Ca » -> « Ça »)."""
+    import re
+
+    def remplacer(m):
+        mot = m.group(0)
+        if mot.isupper() and len(mot) > 1:          # sigle (« CA », « ECRAN ») : on n'y touche pas
+            return mot
+        accentue = ACCENTS.get(mot.lower())
+        if accentue is None:
+            return mot
+        return accentue[0].upper() + accentue[1:] if mot[0].isupper() else accentue
+    return re.sub(r"\b[A-Za-z]+\b", remplacer, texte)
+
+
+def prononcer(texte):
+    """Texte a envoyer au moteur vocal : accents restaures (tts.restaurer_accents), puis
+    mots corriges (tts.prononciations ; mot entier, sans casse)."""
+    import re
+    if reglage("tts.restaurer_accents", True):
+        texte = restaurer_accents(texte)
+    remplacements = reglage("tts.prononciations", None)
+    if not isinstance(remplacements, dict):
+        remplacements = PRONONCIATIONS
+    for mot, dit in remplacements.items():
+        if mot and dit is not None:
+            texte = re.sub(rf"\b{re.escape(str(mot))}\b", str(dit), texte, flags=re.IGNORECASE)
+    return texte
+
+
 class ProviderTTS:
     nom = "?"
 
@@ -47,7 +108,7 @@ class ProviderTTS:
 
 
 class WindowsProvider(ProviderTTS):
-    """Demande volontairement le repli SAPI gere par jarvis14.dire()."""
+    """Demande volontairement le repli SAPI gere par jarvis.dire()."""
     nom = "Windows"
 
 
@@ -132,7 +193,25 @@ class PiperProvider(ProviderTTS):
 
     def __init__(self):
         self.modele = reglage("piper.modele", "")
+        self.locuteur = reglage("piper.locuteur", "")
         self._voix = None
+
+    def _id_locuteur(self):
+        """Locuteur d'une voix multi-locuteurs (ex. upmc : jessica / pierre).
+
+        piper.locuteur accepte le nom ou le numero ; vide, inconnu ou voix a un
+        seul locuteur -> None (locuteur par defaut du modele)."""
+        brut = str(self.locuteur if self.locuteur is not None else "").strip().lower()
+        config = getattr(self._voix, "config", None)
+        if not brut or config is None or (getattr(config, "num_speakers", 1) or 1) <= 1:
+            return None
+        noms = {str(k).lower(): v for k, v in (getattr(config, "speaker_id_map", {}) or {}).items()}
+        if brut in noms:
+            return int(noms[brut])
+        if brut.isdigit() and int(brut) < config.num_speakers:
+            return int(brut)
+        LOG.warning("piper: locuteur « %s » inconnu (disponibles : %s)", brut, ", ".join(noms))
+        return None
 
     def _chemin(self):
         if not self.modele:
@@ -161,16 +240,22 @@ class PiperProvider(ProviderTTS):
             if self._voix is None:
                 self._voix = PiperVoice.load(str(chemin))
 
+            locuteur = self._id_locuteur()
+
             # Ancienne API (piper-tts <= 1.2.x) : synthesize_stream_raw() -> PCM brut.
             if hasattr(self._voix, "synthesize_stream_raw"):
-                brut = b"".join(self._voix.synthesize_stream_raw(texte))
+                brut = b"".join(self._voix.synthesize_stream_raw(texte, speaker_id=locuteur))
                 return np.frombuffer(brut, dtype=np.int16), self._voix.config.sample_rate
 
             # Nouvelle API (piper-tts >= 1.3.0, réécriture OHF-Voice/piper1-gpl) :
             # synthesize() renvoie des AudioChunk (int16 + sample_rate). C'est le
             # cas de la version par défaut de requirements.txt (issue NOVON82).
+            reglages_synthese = None
+            if locuteur is not None:
+                from piper import SynthesisConfig
+                reglages_synthese = SynthesisConfig(speaker_id=locuteur)
             morceaux, freq = [], None
-            for chunk in self._voix.synthesize(texte):
+            for chunk in self._voix.synthesize(texte, syn_config=reglages_synthese):
                 octets = getattr(chunk, "audio_int16_bytes", None)
                 if octets is None:                       # repli : tableau float
                     arr = getattr(chunk, "audio_float_array", None)

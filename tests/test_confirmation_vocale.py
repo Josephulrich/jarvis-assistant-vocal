@@ -19,7 +19,7 @@ class InterpretationTest(unittest.TestCase):
             "Non, ne le fais pas", "non toujours pas", "toujours pas", "n'envoie pas",
             "Ne l'envoie surtout pas", "oui mais attends", "ok non", "pas maintenant",
             "laisse tomber", "plus tard", "je sais pas", "annule", "stop", "non merci",
-            "nope", "je fais rien", "aucun", "Non, je ne veux pas", "fais pas ça",
+            "nope", "je fais rien", "aucun", "Non, je ne veux pas", "fais pas ça", "reste en local", "rester en local",
         ):
             with self.subTest(phrase=phrase):
                 self.assertEqual(interpreter_confirmation(phrase), NON)
@@ -32,7 +32,7 @@ class InterpretationTest(unittest.TestCase):
     def test_accords_explicites(self):
         for phrase in (
             "oui", "Oui.", "ouais vas-y", "Vas-y", "d'accord", "D’accord", "OK", "c'est bon",
-            "envoie-le", "fais-le", "je confirme", "bien sûr", "Oui oui", "oui, pas de souci",
+            "envoie-le", "fais-le", "je confirme", "bien sûr", "Oui oui", "oui, pas de souci", "accepte", "accepter",
         ):
             with self.subTest(phrase=phrase):
                 self.assertEqual(interpreter_confirmation(phrase), OUI)
@@ -67,11 +67,13 @@ class SatelliteTest(unittest.TestCase):
 
 
 class JarvisPrincipalTest(unittest.TestCase):
-    def test_le_pc_utilise_la_regle_stricte(self):
-        # jarvis14 est trop lourd a importer (micro, Whisper) : controle statique.
-        source = (ROOT / "jarvis14.py").read_text(encoding="utf-8")
-        self.assertIn("interpreter_confirmation(texte) != NON", source)
-        self.assertNotIn("MOTS_OUI", source)
+    def test_le_pc_resout_les_confirmations_sans_second_appel_llm(self):
+        # jarvis est trop lourd a importer (micro, Whisper) : controle statique.
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
+        self.assertIn("decision = interpreter_confirmation(reponse)", source)
+        self.assertIn("if registre.nom_en_attente():", source)
+        self.assertIn("_resoudre_confirmation_en_attente(question)", source)
+        self.assertNotIn("_confirmer(", source)
 
 
 if __name__ == "__main__":

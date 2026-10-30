@@ -140,7 +140,7 @@ def _demarrer_navigateur():
     profil = str((Path(__file__).resolve().parent.parent / profil).resolve())
 
     visible = bool(reglage("reservation.navigateur_visible", True))
-    canal = reglage("reservation.navigateur_canal", "chrome")
+    canal = str(reglage("reservation.navigateur_canal", "brave") or "").strip().lower()
     _PW = obtenir()
     base = dict(
         user_data_dir=profil,
@@ -149,9 +149,17 @@ def _demarrer_navigateur():
         locale="fr-FR",
         args=["--window-position=1920,40"],  # best-effort : 2e ecran a droite
     )
-    # On privilegie le Chrome SYSTEME (signe, stable) ; le Chromium livre par
-    # Playwright est parfois mis en quarantaine par l'antivirus. Repli sur lui sinon.
-    essais = ([dict(base, channel=canal)] if canal else []) + [base]
+    # On privilegie le navigateur SYSTEME (Brave, signe et stable) ; le Chromium
+    # livre par Playwright est parfois mis en quarantaine par l'antivirus. Repli sur
+    # lui sinon. Brave n'est pas un « canal » Playwright : on donne son executable.
+    essais = [base]
+    if canal == "brave":
+        from core.ouvrir_web import brave_exe
+        exe = brave_exe()
+        if exe:
+            essais.insert(0, dict(base, executable_path=exe))
+    elif canal:
+        essais.insert(0, dict(base, channel=canal))
     _CTX = None
     derniere = None
     for options in essais:
@@ -279,7 +287,7 @@ def _executer_action(page, act):
         "required": ["site", "quoi", "quand"],
     },
     lent=True,
-    phrase_attente="Je m'occupe de la reservation, ca peut prendre un moment. Je te previens avant de valider.",
+    phrase_attente="Je m'occupe de la reservation, ça peut prendre un moment. Je te previens avant de valider.",
     # N3 (core/registre._N3) : le navigateur pilote saisit ton nom, ton telephone et
     # ton e-mail sur le site. On confirme le site et l'objet AVANT de commencer.
     confirmation=True,
@@ -302,7 +310,7 @@ def book_appointment(site: str, quoi: str, quand: str, details: str = "") -> str
         page.goto(url, wait_until="domcontentloaded")
     except Exception as e:
         LOG.exception("book_appointment: ouverture")
-        return (f"Je n'ai pas pu ouvrir le navigateur ({e}). J'utilise ton Chrome "
+        return (f"Je n'ai pas pu ouvrir le navigateur ({e}). J'utilise ton Brave "
                 "systeme ; s'il n'est pas installe, mets reservation.navigateur_canal "
                 "a vide dans config.yaml et lance : uv run playwright install chromium.")
 
@@ -340,7 +348,7 @@ def book_appointment(site: str, quoi: str, quand: str, details: str = "") -> str
             dernier = f"echec de l'action ({e})"
 
     return ("Je n'ai pas reussi a finaliser dans le temps imparti. La fenetre reste "
-            "ouverte pour que tu prennes le relais, dis-moi ou ca coince.")
+            "ouverte pour que tu prennes le relais, dis-moi ou ça coince.")
 
 
 def _annonce_validation(_args):

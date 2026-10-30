@@ -1,97 +1,145 @@
-# Google Agenda + deadlines Loopstr
+# Google Agenda dans Jarvis
 
-Jarvis lit **tous** tes agendas Google (y compris les agendas abonnes iCal),
-cree et supprime des evenements (avec confirmation vocale), et suit tes echeances
-de partenariats depuis ton flux **Loopstr**.
+Jarvis peut lire les événements Google Agenda, créer un événement dans
+l'agenda principal et supprimer un événement après confirmation.
+La création et la suppression demandent toujours une confirmation avant toute
+modification. La connexion à Google Agenda est indépendante de la configuration
+IMAP des mails.
 
-- `get_events(periode)` : « j'ai quoi demain ? », « mon planning de la semaine ? »
-- `create_event(...)` : « ajoute rdv coiffeur jeudi 15h » (confirmation avant creation)
-- `delete_event(...)` : « annule mon rdv coiffeur » (confirmation)
-- `get_deadlines(periode)` : « mes deadlines de partenariats »
-- Les deadlines de la semaine sont aussi ajoutees au **brief du matin**.
+## Ce qu'il faut préparer
 
-Toutes ces donnees sont **privees** : aucun de ces outils n'est expose via MCP.
+- Un compte Google que tu peux autoriser dans le navigateur.
+- Google Calendar API activée dans un projet Google Cloud.
+- Un client OAuth de type **Application de bureau**.
+- Le fichier OAuth local `google_credentials.json`.
 
----
+Ne partage pas `google_credentials.json`, `google_token.json` ou leur contenu.
+Ils contiennent des données de connexion et restent sur ton ordinateur.
 
-## 1. Creer les identifiants Google (pas a pas)
+## 1. Créer le projet et activer l'API
 
-Une seule fois, sur [console.cloud.google.com](https://console.cloud.google.com) :
+1. Connecte-toi à [Google Cloud Console](https://console.cloud.google.com/) avec
+   le compte Google que Jarvis utilisera.
+2. Crée un projet, ou sélectionne un projet dont tu es propriétaire.
+3. Ouvre **API et services → Bibliothèque**, recherche **Google Calendar API**,
+   ouvre sa fiche puis clique **Activer**.
 
-1. **Cree un projet** (menu en haut a gauche -> « Nouveau projet », nom au choix,
-   ex. « Jarvis »), puis selectionne-le.
-2. **Active l'API Agenda** : menu -> « APIs et services » -> « Bibliotheque » ->
-   cherche **Google Calendar API** -> **Activer**.
-3. **Ecran de consentement OAuth** : « APIs et services » -> « Ecran de consentement
-   OAuth » -> type **Externe** -> renseigne un nom d'application et ton email ->
-   Enregistre. Dans **Utilisateurs test**, **ajoute ton adresse Gmail**
-   (ton-adresse@gmail.com). (Reste en mode « Test » : suffisant pour un usage perso.)
-4. **Cree les identifiants** : « APIs et services » -> « Identifiants » -> « Creer
-   des identifiants » -> **ID client OAuth** -> Type d'application : **Application de
-   bureau** -> nom au choix -> **Creer**.
-5. **Telecharge le JSON** (bouton de telechargement a cote du client cree), renomme-le
-   **`google_credentials.json`** et place-le a la racine du projet
-   (`C:\Users\ton-utilisateur\jarvis-vocal\`).
+## 2. Régler l'écran de consentement OAuth
 
-> Ce fichier et le `google_token.json` (cree ensuite) sont **gitignores** : ils ne
-> partent jamais sur GitHub.
+1. Dans Google Cloud Console, ouvre **Google Auth Platform → Audience**. Si
+   l'assistant de configuration apparaît, renseigne le nom de l'application et
+   l'adresse de contact demandés.
+2. Choisis **Externe** pour autoriser un compte Google personnel.
+3. Si l'application reste en mode **Test**, ajoute sous **Utilisateurs test**
+   l'adresse Google qui sera sélectionnée lors de l'autorisation.
+4. Enregistre.
 
-## 2. Premiere autorisation + liste de tes agendas
+Si Google impose **Interne** ou affiche `403 org_internal`, le projet dépend
+d'une organisation Google Workspace qui interdit les comptes externes. Utilise
+alors un projet créé avec un compte Google personnel, active Calendar API dans
+ce projet et configure son audience comme **Externe**.
 
-Lance :
+## 3. Créer et installer le client OAuth
 
-```bash
+1. Ouvre **API et services → Identifiants → Créer des identifiants → ID client
+   OAuth**. Selon l'interface, ce menu peut se trouver dans **Google Auth
+   Platform → Clients**.
+2. Pour le type d'application, sélectionne **Application de bureau**. Ne choisis
+   pas « Application Web ».
+3. Crée le client, puis télécharge son fichier JSON.
+4. Renomme le fichier exactement `google_credentials.json`.
+5. Place-le à la **racine du dépôt Jarvis** : le même dossier que `jarvis.py` et
+   `pyproject.toml`. Ne le mets ni dans `tools`, ni dans `docs`, ni dans
+   `config.yaml`. Le chemin est relatif au dossier du projet ; par exemple, si
+   ton dépôt se trouve dans `C:\Users\ton-nom\Documents\Atlas-vocal`, le fichier
+   doit être `C:\Users\ton-nom\Documents\Atlas-vocal\google_credentials.json`.
+
+Le dépôt ignore `google_credentials.json` et `google_token.json` avec Git. Le
+premier est téléchargé depuis Google ; le second sera généré localement à la
+première autorisation.
+
+## 4. Autoriser Jarvis une première fois
+
+Dans VS Code, ouvre un terminal **à la racine du dépôt** (le dossier qui contient
+`jarvis.py`), puis exécute :
+
+```powershell
 uv run python -m tools.agenda
 ```
 
-Une page web s'ouvre : choisis ton compte Google, autorise l'acces a l'agenda.
-Un `google_token.json` est cree (tu n'auras plus a le refaire). Le script affiche
-ensuite **la liste de tous tes agendas** avec leur nom.
+Le navigateur s'ouvre. Sélectionne le même compte Google que celui ajouté aux
+utilisateurs test, examine l'autorisation Agenda et accepte-la. Google redirige
+ensuite vers Jarvis ; le terminal affiche la liste des agendas accessibles.
+Jarvis crée `google_token.json` dans le dépôt. Garde ce fichier privé et ne le
+partage pas.
 
-## 3. Choisir les agendas a lire
+Si le navigateur affiche une page « application non vérifiée » pour ton
+application en mode Test, vérifie d'abord que tu utilises le compte ajouté aux
+utilisateurs test. N'ignore pas un message `403 org_internal` : corrige
+l'audience comme indiqué à l'étape 2.
 
-Copie dans `config.yaml`, sous `agenda.calendriers`, les **noms** (ou ids) des
-agendas que Jarvis doit inclure — pense a mettre ton agenda principal **et** ton
-agenda abonne (deadlines Loopstr si tu l'as ajoute a Google) :
+## 5. Vérifier la configuration et utiliser l'agenda
+
+Par défaut, Jarvis utilise les réglages suivants dans `config.yaml` :
 
 ```yaml
 agenda:
-  calendrier_principal: "primary"   # ou creer/supprimer (ton agenda principal)
-  calendriers:                      # LECTURE : laisse vide pour TOUT inclure
-    - "Mon agenda"
-    - "Loopstr - Deadlines"
+  credentials: "google_credentials.json"
+  token: "google_token.json"
+  calendrier_principal: "primary"
+  calendriers: []
 ```
 
-Laisse la liste **vide** pour inclure tous tes agendas.
+Les chemins sont relatifs à la racine du dépôt. Tu n'as normalement pas besoin
+de modifier ces réglages. `calendrier_principal: "primary"` indique que la
+création se fait dans l'agenda principal du compte autorisé. `calendriers` sert
+à filtrer les agendas consultés ; une liste vide signifie que Jarvis les lit
+tous.
 
-## 4. Deadlines Loopstr (flux iCal direct)
+Essaie ensuite des demandes comme :
 
-Independamment de Google, l'outil `get_deadlines` lit directement ton flux iCal
-Loopstr. Recupere l'URL d'abonnement iCal dans Loopstr et mets-la dans
-`config.yaml` :
+- « J'ai quoi demain ? »
+- « Ajoute un rendez-vous chez le dentiste le 28 octobre 2026 à 14h30, durée
+  45 minutes. »
+
+Pour une création, Jarvis répète les détails et attend une confirmation. Tu peux
+répondre **« oui » ou « non » dans le champ de chat du HUD, ou à voix haute**.
+Un « oui » dans le chat est traité directement comme une confirmation ; Jarvis
+ne relance pas le modèle pour interpréter ce simple accord.
+
+Après confirmation, vérifie l'événement dans Google Agenda avec le même compte.
+Jarvis écrit dans l'agenda principal (`primary`), même si un autre agenda est
+sélectionné ou affiché dans Google Agenda.
+
+## Changer de compte ou réparer une autorisation
+
+Si tu as choisi le mauvais compte, changé de projet/client OAuth, ou reçu une
+erreur de jeton :
+
+1. Ferme Jarvis.
+2. Supprime uniquement le fichier `google_token.json` à la racine du dépôt.
+3. Vérifie que le bon `google_credentials.json` est à cet endroit.
+4. Relance `uv run python -m tools.agenda` et autorise le bon compte.
+
+Cela ne supprime aucun événement Google Agenda.
+
+## Sécurité du fichier OAuth
+
+Un fichier `google_credentials.json` copié dans un message, une capture ou un
+dépôt public doit être considéré comme exposé. Dans Google Cloud Console,
+supprime/révoque l'ancien client OAuth, crée-en un nouveau, remplace le fichier
+local et supprime `google_token.json` avant de refaire l'autorisation. Ne colle
+jamais le nouveau JSON dans un chat et ne l'envoie à personne.
+
+## Deadlines Loopstr (optionnel)
+
+Le suivi Loopstr est indépendant de Google Agenda. Si tu utilises son flux iCal,
+configure son URL privée dans `config.yaml` :
 
 ```yaml
 loopstr:
   url: "https://.../loopstr.ics"
 ```
 
-Jarvis rafraichit le flux a chaque appel (cache de 15 min), distingue tes
-**deadlines** (brief, tournage, V1, publication...) de tes **periodes de conge**,
-et integre les deadlines de la semaine a ton brief du matin.
-
-## Regles de securite
-
-- **Creation** uniquement dans l'agenda principal. Les agendas abonnes (iCal) sont
-  **en lecture seule** : si tu demandes de supprimer un evenement qui en vient,
-  Jarvis refuse proprement et te renvoie a la source.
-- **create_event** et **delete_event** demandent une **confirmation vocale** : Jarvis
-  repete l'evenement avant d'agir.
-
-## Depannage
-
-- « identifiants Google absents » : `google_credentials.json` n'est pas a la racine
-  (etape 1.5).
-- Ecran « application non verifiee » : clique « Parametres avances » -> « Continuer »
-  (normal en mode Test), ou verifie que ton email est bien dans les utilisateurs test.
-- Un agenda manque dans les reponses : il n'est pas dans `agenda.calendriers`
-  (ou relance `uv run python -m tools.agenda` pour revoir la liste).
+Jarvis actualise ce flux avec un cache de 15 minutes et peut ajouter les
+échéances de la semaine au brief du matin.

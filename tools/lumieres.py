@@ -2,7 +2,7 @@
 
 Contient aussi charger_pieces_hue() (recuperation des pieces au demarrage) et
 allumer_si_nuit() (allumage automatique au lancement s'il fait nuit) — appeles
-par jarvis14.py, pas exposes comme outils.
+par jarvis.py, pas exposes comme outils.
 """
 import difflib
 import json

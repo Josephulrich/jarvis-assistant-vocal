@@ -115,7 +115,7 @@ def router_ouverture_simple(phrase, piece=""):
     navigation_web = mots[0] in {
         "va", "vas", "aller", "accede", "accedes", "acceder",
     }
-    del mots[0]
+    mots_verbe = mots.pop(0)
     if mots and mots[0] in {"m", "me", "moi"}:
         del mots[0]
     _retirer_prefixe(mots, _PREFIXES_CIBLE)
@@ -150,9 +150,33 @@ def router_ouverture_simple(phrase, piece=""):
     if utilitaire:
         return "ouvrir_application", {"nom": utilitaire}
 
+    # « lance X » / « démarre X » où X n'est ni une application configurée, ni un site,
+    # ni un autre domaine (minuteur, lumières...) : c'est presque toujours un titre à
+    # écouter (« lance l'opening 1 de City Hunter »). Le lecteur cherche sur YouTube.
+    if not piece and mots_verbe in _VERBES_LANCEMENT:
+        if set(mots) & _JAMAIS_UN_TITRE:
+            return None                  # « lance un minuteur », « démarre le scan »...
+        from core.routage_intentions import modules_pour_phrase
+        modules = modules_pour_phrase(phrase)
+        if modules is None or modules <= _MODULES_MEDIA:
+            return "lire_musique", {"recherche": cible}
+        return None                      # autre domaine : le modèle choisit l'outil
+
     # Une ouverture simple d'application inconnue ne justifie jamais Astra.
     # launch_app expliquera comment ajouter son chemin à la configuration.
     return "launch_app", {"nom": cible}
+
+
+_VERBES_LANCEMENT = {"lance", "lances", "lancer", "demarre", "demarres", "demarrer"}
+# Noms d'actions : « lance un X » avec ces mots n'est jamais une musique a chercher.
+_JAMAIS_UN_TITRE = {
+    "minuteur", "chrono", "chronometre", "alarme", "rappel", "enregistrement", "stream",
+    "direct", "live", "replay", "sauvegarde", "brief", "mode", "scene", "calibration",
+    "demo", "regard", "gestes", "extinction", "installation", "telechargement", "scan",
+    "analyse", "diagnostic", "test", "tests", "simulation", "calcul", "recherche",
+    "modelisation", "impression", "ordinateur", "pc", "programme", "script", "jeu",
+}
+_MODULES_MEDIA = {"spotify", "media", "musique", "audio", "systeme", "lecteur", "reponses"}
 
 
 def _apps():

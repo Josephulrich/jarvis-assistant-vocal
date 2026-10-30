@@ -35,13 +35,11 @@ def _navigateur():
     chemin = reglage("cockpit.navigateur", "")
     if chemin and Path(chemin).exists():
         return chemin
-    for nom in ("chrome", "msedge", "chromium"):
-        exe = shutil.which(nom)
-        if exe:
-            return exe
-    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-              r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    from core.ouvrir_web import brave_exe
+    exe = brave_exe() or shutil.which("msedge")
+    if exe:
+        return exe
+    for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
               r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"):
         if Path(p).exists():
             return p

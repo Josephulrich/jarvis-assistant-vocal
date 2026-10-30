@@ -1,6 +1,6 @@
-"""Factures (facture.net) — LECTURE SEULE via ton profil Chrome dédié (ChromeJarvis).
+"""Factures (facture.net) — LECTURE SEULE via ton profil Brave dédié (BraveJarvis).
 
-Jarvis ouvre ton tableau de bord facture.net (déjà connecté dans ChromeJarvis) et
+Jarvis ouvre ton tableau de bord facture.net (déjà connecté dans BraveJarvis) et
 te le RÉSUME à voix haute : factures impayées, montants dus, relances. Il n'agit
 JAMAIS (aucune création/modif/envoi). Session expirée -> il te le dit clairement,
 pas d'échec silencieux.
@@ -11,7 +11,7 @@ SÉCURITÉ (doctrine règle 2 : credentials/sessions côté Jarvis uniquement) :
   - Ajoute facture.net à navigateur.domaines_proteges pour verrouiller le "lecture
     seule" même si un jour un autre outil tentait d'y agir.
 
-Config : factures.url = l'URL de ton tableau de bord (copiée depuis ChromeJarvis
+Config : factures.url = l'URL de ton tableau de bord (copiée depuis BraveJarvis
 une fois connecté). Voir aussi docs/navigateur.md pour le profil dédié.
 """
 from core.config import reglage
@@ -38,13 +38,13 @@ def factures_statut() -> str:
     if not url:
         return ("Je ne sais pas où est ton tableau de bord facture.net. Renseigne "
                 "factures.url dans config.yaml (l'URL de ta page, une fois connecté "
-                "dans le profil Chrome « ChromeJarvis »).")
+                "dans le profil Brave « BraveJarvis »).")
 
     from tools.navigateur import _connexion, _contexte
     browser = _connexion()
     if browser is None:
-        return ("Chrome n'est pas joignable. Lance « Chrome + Jarvis » (profil "
-                "ChromeJarvis) puis redemande-moi.")
+        return ("Brave n'est pas joignable. Lance « Brave + Jarvis » (profil "
+                "BraveJarvis) puis redemande-moi.")
 
     page = None
     try:
@@ -67,7 +67,7 @@ def factures_statut() -> str:
     if any(x in url_finale for x in ("login", "connexion", "signin", "sign-in")) or \
             (len(texte) < 500 and any(m in bas for m in _INDICES_LOGIN)):
         return ("Ta session facture.net a expiré. Reconnecte-toi UNE fois dans le "
-                "profil Chrome « ChromeJarvis » (lance « Chrome + Jarvis »), puis "
+                "profil Brave « BraveJarvis » (lance « Brave + Jarvis »), puis "
                 "redemande-moi le statut de tes factures.")
     if len(texte) < 40:
         return "Le tableau de bord facture.net semble vide ou n'a pas chargé — réessaie."

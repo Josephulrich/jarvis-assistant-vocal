@@ -59,8 +59,11 @@ def afficher_reponse() -> str:
     nom="mode_silencieux_visuel",
     description="Active/désactive le mode silencieux visuel : je réponds SANS parler, "
                 "la réponse s'affiche seulement dans l'overlay (pratique en call/stream). "
-                "Pour « réponds sans parler », « mode silencieux », « en silence », et "
-                "l'inverse « reparle », « remets la voix ».",
+                "UNIQUEMENT si l'utilisateur demande explicitement que TU ne parles plus : "
+                "« réponds sans parler », « passe en mode silencieux », « réponds par écrit ». "
+                "JAMAIS pour « coupe le son », « silence », « tais-toi », « baisse le son » ou "
+                "la musique (utilise controler_media / regler_volume). L'inverse : « reparle », "
+                "« remets la voix ». Valable jusqu'au prochain redémarrage.",
     parametres={
         "type": "object",
         "properties": {
@@ -77,10 +80,17 @@ def mode_silencieux_visuel(actif: bool = True) -> str:
     _overlay.set_actif(True)        # l'affichage doit être visible pour être utile
     _overlay.set_muet(bool(actif))
     definir("overlay.actif", True)
-    definir("overlay.muet_visuel", bool(actif))
+    # Activé à la voix, le mode muet ne vaut que pour cette session : mémorisé, il
+    # rendait Jarvis muet à chaque démarrage sans qu'on sache pourquoi. Le rendre
+    # permanent reste possible à la main (overlay.muet_visuel: true). Le désactiver,
+    # lui, efface aussi un éventuel réglage permanent.
+    if not actif:
+        definir("overlay.muet_visuel", False)
+    print("  [voix] mode silencieux visuel " + ("ACTIF : je ne parle plus (dis « remets la voix »)."
+                                               if actif else "desactive : je reparle."))
     # En muet, ce message ne sera pas prononcé : il s'affichera dans l'overlay.
-    return ("Mode silencieux : je réponds à l'écran sans parler."
-            if actif else "Je reparle normalement.")
+    return ("Mode silencieux jusqu'au prochain redémarrage : je réponds à l'écran sans parler. "
+            "Dis « remets la voix » pour m'entendre." if actif else "Je reparle normalement.")
 
 
 @outil(

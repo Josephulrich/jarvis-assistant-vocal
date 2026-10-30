@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS · Quotidien</title>
+<!--
+  Vue « Quotidien » du HUD, servie par hud.py sur /quotidien (tools/quotidien.py) :
+  la reponse de Jarvis (cuisine, courses, lieux) et les sources web avec leurs liens.
+  Lit /api/quotidien/etat toutes les secondes. Les liens s'ouvrent dans le navigateur.
+-->
+<style>
+  @font-face { font-family: "Geist Mono"; src: url("/web/polices/GeistMono.woff2") format("woff2");
+               font-weight: 100 900; }
+  :root {
+    --fond: #000306; --cyan: #00e5ff; --cyan-doux: rgba(0, 229, 255, 0.55);
+    --cyan-faible: rgba(0, 229, 255, 0.22); --texte: #cdf9ff; --ambre: #ffb547;
+    --rouge: #ff5d6c; --vert: #6dffb0;
+    --mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; background: var(--fond); color: var(--texte); font: 13px/1.6 var(--mono); }
+  body { background: radial-gradient(ellipse at 50% 0%, #00151b 0%, var(--fond) 70%); }
+  .ecran::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background: repeating-linear-gradient(0deg, rgba(0, 229, 255, 0.025) 0 1px, transparent 1px 3px); }
+  .equerre { position: fixed; width: 26px; height: 26px; border: 1px solid var(--cyan-doux); z-index: 6; }
+  .equerre.hg { top: 16px; left: 16px; border-right: none; border-bottom: none; }
+  .equerre.hd { top: 16px; right: 16px; border-left: none; border-bottom: none; }
+  .equerre.bg { bottom: 16px; left: 16px; border-right: none; border-top: none; }
+  .equerre.bd { bottom: 16px; right: 16px; border-left: none; border-top: none; }
+  main { max-width: 860px; margin: 0 auto; padding: 34px 36px 48px; position: relative; z-index: 3; }
+  header { display: flex; justify-content: space-between; gap: 18px; align-items: flex-start; }
+  h1 { font-size: 15px; font-weight: 500; letter-spacing: 0.3em; color: var(--cyan);
+       text-shadow: 0 0 8px rgba(0, 229, 255, 0.7); }
+  .etiquette { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--cyan-doux); }
+  #question { margin-top: 10px; font-size: 15px; }
+  #lieu { margin-top: 4px; color: var(--cyan-doux); font-size: 12px; }
+  .pastille { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; flex: none;
+              border: 1px solid var(--cyan-faible); font-size: 11px; letter-spacing: 0.16em;
+              text-transform: uppercase; color: var(--cyan); }
+  .pastille i { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+  .pastille.travail i { animation: clignote 0.9s infinite alternate; }
+  .pastille.pret { color: var(--vert); border-color: rgba(109, 255, 176, 0.45); }
+  .pastille.pret i { background: var(--vert); box-shadow: 0 0 8px var(--vert); }
+  .pastille.erreur { color: var(--rouge); border-color: rgba(255, 93, 108, 0.5); }
+  .pastille.erreur i { background: var(--rouge); box-shadow: 0 0 8px var(--rouge); }
+  @keyframes clignote { to { opacity: 0.2; } }
+  .reponse { margin-top: 22px; padding: 18px 20px; border: 1px solid var(--cyan-faible);
+             box-shadow: 0 0 24px rgba(0, 229, 255, 0.12); font-size: 14px; white-space: pre-wrap; }
+  .reponse.erreur { color: var(--rouge); border-color: rgba(255, 93, 108, 0.4); }
+  .prix { margin-top: 12px; color: var(--ambre); font-size: 12px; display: none; }
+  .avert { margin-top: 10px; font-size: 11.5px; color: var(--ambre); opacity: 0.85; }
+  h2 { margin-top: 28px; }
+  .sources { list-style: none; margin-top: 10px; display: grid; gap: 10px; }
+  .sources li { border: 1px solid var(--cyan-faible); padding: 10px 14px; transition: box-shadow 0.15s, border-color 0.15s; }
+  .sources li:hover { border-color: var(--cyan); box-shadow: 0 0 14px rgba(0, 229, 255, 0.3); }
+  .sources a { color: var(--cyan); text-decoration: none; font-size: 13.5px; }
+  .sources a:hover, .sources a:focus-visible { text-decoration: underline; outline: none; }
+  .sources .site { color: var(--cyan-doux); font-size: 11px; margin-left: 6px; }
+  .sources p { margin-top: 4px; font-size: 12px; opacity: 0.85; }
+  .vide { margin-top: 40px; color: var(--cyan-doux); text-align: center; }
+  @media (prefers-reduced-motion: reduce) { .pastille.travail i { animation: none; } }
+</style>
+</head>
+<body class="ecran">
+  <span class="equerre hg"></span><span class="equerre hd"></span>
+  <span class="equerre bg"></span><span class="equerre bd"></span>
+  <main>
+    <header>
+      <div>
+        <h1>JARVIS · QUOTIDIEN</h1>
+        <p id="question"></p>
+        <p id="lieu"></p>
+      </div>
+      <span class="pastille" id="pastille"><i></i><span id="statut">Inactif</span></span>
+    </header>
+    <p class="vide" id="vide">Demande par exemple : « trouve-moi un bon restaurant japonais », « je cherche un
+      robot pâtissier pas cher », « qu'est-ce que je cuisine avec des courgettes ? »</p>
+    <section id="contenu" hidden>
+      <div class="reponse" id="reponse" aria-live="polite"></div>
+      <p class="prix" id="prix"></p>
+      <p class="avert">Prix, horaires et stocks : à vérifier sur les liens. Les informations viennent d'une recherche web.</p>
+      <h2 class="etiquette">Sources</h2>
+      <ul class="sources" id="sources"></ul>
+    </section>
+  </main>
+<script>
+const $ = (id) => document.getElementById(id);
+const TYPES = { lieu: "Lieux", produit: "Courses / shopping", recette: "Cuisine" };
+const STATUTS = { vide: "Inactif", recherche: "Recherche web", pret: "Pret", erreur: "Echec" };
+let version = -1;
+
+function appliquer(e) {
+  if (e.version === version) return;
+  version = e.version;
+  $("statut").textContent = STATUTS[e.statut] || e.statut;
+  $("pastille").className = "pastille" + ({ recherche: " travail", pret: " pret", erreur: " erreur" }[e.statut] || "");
+  if (e.statut === "vide") return;
+  $("vide").hidden = true;
+  $("contenu").hidden = false;
+  $("question").textContent = (TYPES[e.type] ? TYPES[e.type] + " · " : "") + (e.question || "");
+  $("lieu").textContent = e.lieu ? "Autour de " + e.lieu : "";
+  $("reponse").textContent = e.statut === "recherche" ? "Je cherche sur le web..." : (e.reponse || "");
+  $("reponse").classList.toggle("erreur", e.statut === "erreur");
+  const prix = e.prix || [];
+  $("prix").style.display = prix.length ? "block" : "none";
+  $("prix").textContent = prix.length === 2 ? `Prix repérés dans les extraits : de ${prix[0]} € à ${prix[1]} € (indicatif)` : "";
+  const liste = $("sources");
+  liste.replaceChildren();
+  (e.sources || []).forEach((s) => {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = s.titre || s.url;
+    const site = document.createElement("span");
+    site.className = "site"; site.textContent = s.site || "";
+    const p = document.createElement("p");
+    p.textContent = s.extrait || "";
+    li.append(a, site, p);
+    liste.appendChild(li);
+  });
+}
+
+async function sonder() {
+  try {
+    const r = await fetch("/api/quotidien/etat", { cache: "no-store" });
+    if (r.ok) appliquer(await r.json());
+  } catch (_) { /* HUD arrete */ }
+  setTimeout(sonder, 1000);
+}
+sonder();
+</script>
+</body>
+</html>

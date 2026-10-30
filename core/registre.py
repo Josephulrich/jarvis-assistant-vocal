@@ -18,7 +18,7 @@ class Outil:
     """Metadonnees + fonction d'un outil."""
 
     def __init__(self, fonction, nom, description, parametres, confirmation,
-                 lent, phrase_attente, annonce, mcp_expose, affichage="auto"):
+                 lent, phrase_attente, annonce, mcp_expose, affichage="auto", final=False):
         self.fonction = fonction
         self.nom = nom
         self.description = description
@@ -29,13 +29,17 @@ class Outil:
         self.annonce = annonce                # fn(args) -> phrase de confirmation
         self.mcp_expose = mcp_expose          # visible via le serveur MCP externe ?
         self.affichage = affichage            # overlay : "toujours" | "jamais" | "auto"
+        # final : le resultat EST la reponse ; pas de second appel au LLM (qui, en
+        # local, concurrencerait une tache de fond sur la carte graphique).
+        self.final = final
         # Domaine déduit du module (tools.mail -> mail). Il permet de ne transmettre
         # au LLM que les outils utiles à la demande courante.
         self.module = fonction.__module__.rsplit(".", 1)[-1]
 
 
 def outil(nom, description, parametres=None, confirmation=False, lent=False,
-          phrase_attente=None, annonce=None, mcp_expose=False, affichage="auto"):
+          phrase_attente=None, annonce=None, mcp_expose=False, affichage="auto",
+          final=False):
     """Decorateur : enregistre une fonction comme outil de l'assistant.
 
     mcp_expose : par securite, un outil n'est PAS expose au serveur MCP par
@@ -43,12 +47,13 @@ def outil(nom, description, parametres=None, confirmation=False, lent=False,
     affichage : routage de l'overlay de reponses. "toujours" (musique, stats,
     listes, minuteurs, retours Hermes), "jamais" (acquittement ephemere), ou
     "auto" (defaut : heuristique cote core selon le contenu de la reponse).
+    final : le texte renvoye est dit tel quel, sans repasser par le LLM.
     """
     def deco(fonction):
         _REGISTRE[nom] = Outil(
             fonction, nom, description,
             parametres or {"type": "object", "properties": {}},
-            confirmation, lent, phrase_attente, annonce, mcp_expose, affichage)
+            confirmation, lent, phrase_attente, annonce, mcp_expose, affichage, final)
         return fonction
     return deco
 
@@ -91,6 +96,10 @@ def executer(outil_obj, args=None):
     l'accord obtenu côté cerveau Jarvis.
     """
     arguments = args or {}
+    from core import modules
+    if not modules.actif(outil_obj.module):
+        return (f"Le module « {modules.groupe(outil_obj.module)} » est desactive "
+                "(config modules.actifs) : je ne peux pas faire ça.")
     from core.poste_distant import executer_outil_principal
     distant = executer_outil_principal(outil_obj.nom, arguments)
     if distant is not None:
@@ -102,14 +111,14 @@ def tous():
     return list(_REGISTRE.values())
 
 
-# Outils NON exposes au modele local : soit ils exigent de la vision/un raisonnement
-# agentique cloud, soit ils noieraient un petit modele. `browser_open` reste permis :
-# ouvrir explicitement une URL ne demande aucune vision ni intelligence cloud.
+# Outils NON exposes au modele local : ils exigent de la vision/un raisonnement
+# agentique cloud ou noieraient un petit modele. La creation d'evenement Agenda
+# reste disponible car elle exige toujours une confirmation vocale.
 _NON_LOCAUX = {
     "capture_screen", "faire_brief",
-    "lire_mails", "lire_mail", "preparer_mail", "envoyer_mail", "mettre_a_la_corbeille",
-    "get_events", "create_event", "delete_event", "get_deadlines",
-    "chercher_web",
+    "lire_mails", "lire_mail", "trier_mails", "preparer_mail", "envoyer_mail",
+    "mettre_a_la_corbeille",
+    "get_events", "delete_event", "get_deadlines",
     "book_appointment", "confirmer_reservation",
     "browser_current_page", "browser_tabs", "browser_close_tabs",
     "browser_interact",
@@ -128,15 +137,23 @@ def schemas_api(local_seulement=False, modules=None):
     local (mode Ollama), en excluant les outils internet/vision (_NON_LOCAUX).
     modules : ensemble optionnel de domaines (noms de fichiers dans tools/).
     None conserve tout le catalogue ; un ensemble vide n'expose aucun outil.
+    Les outils d'un module optionnel inactif (core.modules) ne sont jamais exposes.
     """
+    from core.modules import actif
     return [{"name": o.nom, "description": o.description, "input_schema": o.parametres}
             for o in _REGISTRE.values()
             if not (local_seulement and o.nom in _NON_LOCAUX)
-            and (modules is None or o.module in modules)]
+            and (modules is None or o.module in modules)
+            and actif(o.module)]
 
 
 def noms_lents():
     return {o.nom for o in _REGISTRE.values() if o.lent}
+
+
+def noms_finaux():
+    """Outils dont le resultat est la reponse finale (pas de tour LLM suivant)."""
+    return {o.nom for o in _REGISTRE.values() if o.final}
 
 
 def exposes_mcp():
@@ -144,8 +161,10 @@ def exposes_mcp():
 
     Jamais un outil a confirmation ni un N3, meme marque mcp_expose : un client
     MCP ne peut pas confirmer a la place de l'utilisatrice."""
+    from core.modules import actif
     return [o for o in _REGISTRE.values()
-            if o.mcp_expose and not o.confirmation and o.nom not in _N3]
+            if o.mcp_expose and not o.confirmation and o.nom not in _N3
+            and actif(o.module)]
 
 
 # ---------------------------------------------------- niveaux de permission (N8)
@@ -332,7 +351,7 @@ def executer_confirme(memoriser=False):
         res = executer(outil_obj, args)
     except Exception:
         LOG.exception("outil confirmé « %s » a échoué", outil_obj.nom)
-        return "Desole, je n'ai pas reussi a faire ca."
+        return "Desole, je n'ai pas reussi a faire ça."
     return (str(res) + suffixe) if suffixe else res
 
 

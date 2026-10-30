@@ -8,6 +8,11 @@ mode: hybride                  # local | hybride | qualite  (voir docs/costs.md)
                                #  qualite = profil le plus puissant du meme fournisseur
                                # (l'ancien "cloud" reste accepte = hybride)
 
+routage:
+  demander_confirmation_cloud: true   # demande confirmation (vocal et visuel HUD) avant tout basculement cloud
+  memoire_session: true               # "oui, toujours" retient l'accord pour toute la session
+  seuil_contexte_lourd: 12000         # nb de caracteres au-dela duquel le contexte necessite le cloud
+
 cloud:
   fournisseur: openai          # openai | anthropic (Claude) ; le profil memorise aussi son modele
 
@@ -40,6 +45,7 @@ voix_locale: piper             # mode local : "piper" (recommande FR) ou "kokoro
 
 piper:                         # mode local : voix francaise Piper (voir docs/local.md)
   modele: ""                   # chemin d'un .onnx ; vide = 1er trouve dans voix/
+  locuteur: ""                 # voix multi-locuteurs : nom ou numero (ex. upmc : "jessica" ou "pierre")
 
 kokoro:                        # TTS local alternatif (voix FR unique ; uv add kokoro-onnx)
   modele: ""                   # chemin de kokoro-v1.0.onnx
@@ -58,16 +64,25 @@ elevenlabs:                    # facultatif ; sans cle, Jarvis garde la voix Win
   langue: "fr"                 # force la langue (flash/turbo v2.5) : bonne prononciation des accents
 
 tts:
+  restaurer_accents: true      # « ca » -> « ça », « deja » -> « déjà »... avant la voix (Piper lit « ca » comme « ka »)
   moteur: auto                 # auto | elevenlabs | piper | kokoro | windows
                                # auto = ElevenLabs en cloud, Piper/Kokoro en local
+  # prononciations:            # mots reecrits pour la voix seulement (l'affichage ne change pas)
+  #   Jarvis: "Jarvisse"         # defaut : sinon le « s » final est muet en francais
 
 hue:                           # Philips Hue, API locale
   pont: "192.168.1.XXX"        # adresse du pont sur ton reseau
   cle: "ta-cle-hue"            # cle generee via le bouton du pont
 
-mail:                          # Gmail via IMAP/SMTP (facultatif)
+mail:                          # Lecture IMAP ; voir docs/mail_triage.md
   adresse: "ton.adresse@gmail.com"
-  mot_de_passe_app: ""         # mot de passe d'application Google (2FA requise)
+  utilisateur_imap: ""         # vide = mail.adresse
+  mot_de_passe: ""             # secret IMAP ; Gmail exige un mot de passe d'application
+  serveur_imap: "imap.gmail.com"
+  port_imap: 993
+  imap_ssl: true
+  triage_demarrage: false      # opt-in : classe les 10 derniers mails avec Ollama au brief du démarrage
+  triage_modele: ""            # modèle Ollama dédié ; vide = ollama.modele
 
 colis:                          # suivi de colis lu dans les objets des mails (local, lecture seule)
   dans_brief: true              # ajoute « Côté colis : ... » au brief s'il y a un envoi en cours
@@ -91,11 +106,22 @@ stt:                            # moteur de reconnaissance vocale (voir core/tra
                                 # le cloud n'est jamais utilise en mode local ; l'audio de la phrase part alors chez OpenAI
   modele_cloud: "gpt-4o-mini-transcribe"   # modele de transcription OpenAI (repli, ex. Windows ARM64)
 
-interruption:                  # couper Jarvis quand tu dis "attends/stop/arrete" par-dessus
-  facteur: 1.8                 # tu dois parler ~1.8x plus fort que l'echo de Jarvis (baisse si ca ne coupe pas)
-  seuil: 0.025                 # niveau minimum absolu de ta voix (baisse si micro peu sensible)
+interruption:                  # couper Jarvis a la voix ("stop", "attends", "tais-toi") pendant qu'il parle
+  # Annuleur d'echo (core/interruption.py) : Jarvis retire sa propre voix du micro, puis
+  # Whisper ecoute ce qui reste. Voir docs/interruption.md.
+  rapport_voix: 6.0            # ta voix = residu > 6x son niveau habituel (baisse si ca ne coupe pas, monte si faux departs)
+  pic_indice: 25.0             # au-dela, Whisper est aide par la liste des mots d'arret (monte si fausses coupures)
+  debug: false                 # true = affiche retard enceinte->micro, detections et ce que Whisper entend
+  # Repli voix Windows (SAPI, sans reference audio) : ancien critere de niveau.
+  facteur: 1.8                 # tu dois parler ~1.8x plus fort que l'echo de Jarvis
+  seuil: 0.025                 # niveau minimum absolu de ta voix
   blocs: 5                     # blocs de 80 ms de parole continue avant de verifier (5 = 0,4 s)
-  debug: false                 # true = affiche niv/base/seuil + ce qu'il entend (pour calibrer)
+
+modules:
+  # Modules personnels hors du coeur, desactives par defaut (voir core/modules.py) :
+  #   contenu : instagram, loopstr, idees/scripts video, suivi de contenus, OBS, Discord
+  #   admin   : factures, finances, colis
+  actifs: []                   # ex. [contenu, admin]
 
 assistant:
   duree_suite: 10              # secondes d'ecoute apres une reponse
@@ -105,10 +131,16 @@ assistant:
   priorite_micro: 1.0          # multiplicateur du micro principal (laisser 1.0 normalement)
   piece_nuit: "chambre"        # piece allumee au demarrage s'il fait nuit ("" pour desactiver)
   personnalite: "jarvis_sarcastique"   # jarvis_sarcastique | neutre | concis
+  prenom_utilisateur: ""       # comment Jarvis t'appelle (ton prenom) ; vide = aucun nom
+  createur: ""                 # qui a cree Jarvis (« C'est ... qui m'a cree ») ; vide = prenom_utilisateur
                                # (modifiable a la voix : "passe en mode neutre")
   scene_extinction: "off"      # scene lumieres jouee AVANT d'eteindre le PC ("eteins le PC")
   delai_extinction: 30         # secondes avant l'arret (annulable : "annule l'extinction")
   seuil_reveil: 0.5            # sensibilite du mot d'activation (0.3 = facile, 0.7 = strict)
+                               # mesure-la avec : uv run python scripts/calibrer_reveil.py
+  modele_reveil: ""            # modele openWakeWord personnalise (.onnx), ex. "modeles_reveil/ok_jarvis.onnx"
+                               # vide ou introuvable = « Hey Jarvis » fourni avec openWakeWord
+  phrase_reveil: ""            # phrase affichee avec ce modele, ex. "Ok Jarvis"
   seuil_interruption: 0.7      # sensibilite pour couper Jarvis pendant qu'il parle (plus haut = plus strict)
   # Seuils de NIVEAU (RMS) : dependent du gain du micro. Par defaut AUTO-CALIBRES
   # au demarrage selon le bruit ambiant. Decommente pour figer une valeur (ca
@@ -141,7 +173,7 @@ utilisateur:                   # tes infos pour les reservations (JAMAIS de mot 
 
 reservation:                   # reservation web (Playwright ; voir docs/reservation.md)
   navigateur_visible: true     # true = fenetre visible (recommande, tu vois ce qu'il fait)
-  navigateur_canal: "chrome"   # "chrome" = ton Chrome systeme (stable) ; "" = Chromium de Playwright
+  navigateur_canal: "brave"    # "brave" = ton Brave systeme (stable) ; "" = Chromium de Playwright
   profil: ".profil_reservation"   # dossier du profil navigateur persistant (reste connecte)
   max_etapes: 22               # nb max d'actions avant d'abandonner proprement
   # modele: "claude-haiku-4-5" # modele pour la boucle vision (defaut = anthropic.modele)
@@ -176,6 +208,23 @@ agenda:                        # Google Agenda, API officielle OAuth2 (voir docs
   calendriers: []                # noms (ou ids) des agendas a LIRE ; vide = tous.
                                  # Pour lister les tiens : uv run python -m tools.agenda
 
+proactivite:                    # briefs et préparations locales, jamais actifs sans opt-in
+  actif: false
+  brief_matin: true
+  heure_matin: "08:30"
+  brief_soir: true
+  heure_soir: "20:30"
+  preparer_reunions: true
+  avance_reunion_minutes: 15
+  reunions_mails: false           # opt-in séparé : recherche locale d'échanges avec les participants
+  intervalle_secondes: 30
+
+focus:                           # session de concentration Windows, action vocale confirmée
+  # Windows supprime les notifications toast pendant la session ; l'état précédent est restauré.
+  # Le lecteur musical déjà actif n'est jamais interrompu.
+  pomodoro_minutes: 25
+  pause_minutes: 5
+
 loopstr:                        # echeances de partenariats via flux iCal (voir docs/agenda.md)
   url: ""                       # URL du flux iCal Loopstr (donnees perso, non exposees via MCP)
 
@@ -192,12 +241,13 @@ serveur:                       # UN serveur web pour TOUT (pont iPhone + webhook
 pont_iphone:                   # notes/commandes depuis l'iPhone (Raccourcis) ; voir docs/iphone.md
   token: ""                    # SECRET : en-tete X-Jarvis-Token (genere une longue chaine aleatoire)
 
-navigateur:                    # assistance sur TON Chrome (voir docs/navigateur.md)
-  prefere: "firefox"           # pages ouvertes par Jarvis : firefox (si installe) | systeme (navigateur par defaut)
-                               # avec firefox, Jarvis ne lance jamais Chrome lui-meme : lire ou agir sur
-                               # une page reste possible dans le raccourci "Chrome + Jarvis" deja ouvert
+navigateur:                    # assistance sur TON Brave (voir docs/navigateur.md)
+  prefere: "brave"             # pages ouvertes par Jarvis : brave (profil BraveJarvis pilote) | firefox | systeme
+                               # avec firefox, Jarvis ne lance jamais Brave lui-meme : lire ou agir sur
+                               # une page reste possible dans le raccourci "Brave + Jarvis" deja ouvert
+  brave_exe: ""                # chemin de brave.exe si installe hors des emplacements standards
   firefox_exe: ""              # chemin de firefox.exe si installe hors des emplacements standards
-  cdp_port: 9222               # port de debug (raccourci "Chrome + Jarvis")
+  cdp_port: 9222               # port de debug (raccourci "Brave + Jarvis")
   domaines_proteges:           # sites ou Jarvis LIT mais n'AGIT jamais (fais-le toi-meme)
     - "impots.gouv.fr"
     - "ameli.fr"
@@ -208,9 +258,9 @@ navigateur:                    # assistance sur TON Chrome (voir docs/navigateur
     - "facture.net"              # facturation : lecture seule (outil factures_statut)
     # ajoute tes banques / sites sante / administration
 
-factures:                      # statut de facturation (facture.net) — LECTURE SEULE via ChromeJarvis
+factures:                      # statut de facturation (facture.net) — LECTURE SEULE via BraveJarvis
   url: ""                      # URL de TON tableau de bord facture.net (copie-la depuis
-                               # ChromeJarvis une fois connecte : "https://www.facture.net/...")
+                               # BraveJarvis une fois connecte : "https://www.facture.net/...")
 
 mcp:                           # serveur MCP (expose les outils domotique/PC ; voir docs/mcp.md)
   transport: "stdio"           # "stdio" (clients desktop) ou "http" (client distant)
@@ -251,7 +301,6 @@ scenes:                        # scenes composites (musique + lumieres + voix + 
     jour: ""                   # 11h-18h : rien (plein jour)
     soir: "retour"             # 18h-23h
   brief_fichier: ""            # chemin d'un brief Hermes du matin (vocalise si present + du jour) ; "" = accueil local
-  # prenom_utilisateur: "..."  # pour personnaliser l'accueil ("Bonjour <prenom>")
 
 # modes: ambiances lumineuses. Presets integres : off, retour, film, stream.
 # Redefinis-les ou ajoute les tiens ici (voir scenes.example.yaml pour des exemples) :
@@ -290,7 +339,7 @@ suivi:                         # suivi de contenus (pipeline video) ; voir docs/
   fichier: "contenus.yaml"     # liste des contenus (non versionnee) ; chemin relatif = racine du projet
 
 hud:                            # interface visuelle locale (http://127.0.0.1:8770)
-  fenetre: "app"                # app = fenetre dediee Edge/Chrome sans onglets ; navigateur = onglet classique
+  fenetre: "app"                # app = fenetre dediee Brave (sinon Edge) sans onglets ; navigateur = onglet classique
   ecran: null                   # ecran ou l'ouvrir (0 = principal, puis de gauche a droite, comme l'overlay) ; null = libre
   premier_plan_au_reveil: true  # « Hey Jarvis » fait passer la fenetre du HUD devant (sans prendre le clavier ni couvrir un plein ecran)
 
@@ -436,7 +485,7 @@ spotify:                       # ajouter les musiques reconnues a une playlist ;
 cockpit:                       # tableau de bord perso (app web locale) ; docs/cockpit.md
   actif: false                 # ouvrir le cockpit au demarrage (fenetre app --app)
   ecran: 0                     # ecran cible (0 = principal, 1 = 2e ecran...)
-  navigateur: ""               # chemin chrome/edge ; vide = auto-detection
+  navigateur: ""               # chemin brave/edge ; vide = auto-detection (Brave d'abord)
   # Donnees 100% locales dans finances/ (gitignore). Copie finances/abonnements.example.yaml
 
 finances:                      # transactions (import CSV, puis PSD2) ; docs/cockpit.md
@@ -517,3 +566,95 @@ satellite_lan:
   delai_accuse_reveil: 2.5     # au-delà, le satellite utilise son bip local
   accuse_immediat: true        # accusé contextuel seulement pour une tâche lente
   progression_traitement_apres: 4.0     # annonce l'étape si le LLM cherche encore
+
+cad:                           # CAO a la voix : CadQuery dans Docker + apercu 3D (tools/cad.py)
+  image: "jarvis-cadquery"     # construire une fois : docker build -t jarvis-cadquery docker/cad
+  modele_ollama: ""            # mode local : modele qui ecrit le CadQuery (ex. "qwen2.5-coder:7b") ;
+                               #   vide = modele actif de Jarvis
+  modele_assemblage: ""        # mode local : modele qui etablit les nomenclatures des maquettes
+                               #   (PCB, prothese, robot...) ; un generaliste (ex. "qwen3:8b") y est
+                               #   bien meilleur qu'un modele de code ; vide = modele_ollama
+  tentatives: 3                # boucle ecris -> lance -> repare : nombre d'essais max
+  timeout: 120                 # secondes max par execution du conteneur
+  timeout_modele: 300          # secondes max par reponse du modele de la CAO (Ollama)
+  garder_modele: "5m"          # duree ou Ollama garde le modele de la CAO charge (modifications rapides) ;
+                               #   avant chaque appel, les autres modeles sont decharges de la carte graphique
+  reflexion: false             # true = mode « reflexion » de qwen3 : meilleur mais souvent > 5 min sur 8 Go
+  dossier_telechargements: ""  # ou chercher les modeles telecharges (GrabCAD...) ; vide = Telechargements de Windows
+  timeout_import: 300          # secondes max pour convertir un STEP telecharge en apercu
+  dossier: "output/cad"        # ou sont exportes les .step (et le script .py a cote)
+  formats: ["step"]            # formats finaux : step, stl (ex. ["step", "stl"])
+
+lecteur:                       # musique YouTube en arriere-plan : yt-dlp + mpv.net (tools/lecteur.py)
+  mpvnet: ""                   # chemin de mpvnet.exe ; vide = PATH puis %LOCALAPPDATA%\Programs\mpv.net
+  ytdlp: ""                    # chemin de yt-dlp.exe ; vide = PATH (winget install yt-dlp)
+  volume: 70                   # volume impose a chaque lancement (mpv.net memorise sinon le dernier)
+  fenetre: "reduite"           # reduite (arriere-plan, titre dans la barre des taches) | visible
+  recherche_defaut: "lofi hip hop"   # joue quand on dit juste « mets de la musique »
+  delai_confirmation: 25       # secondes max pour confirmer que la lecture a vraiment demarre
+  pas_volume: 10               # « monte / baisse le son » quand le lecteur joue : pas en %
+
+images:                        # generation d'images, API NVIDIA hebergee (tools/images.py) - CLOUD
+  modele: "black-forest-labs/flux.1-dev"   # chemin du modele sur ai.api.nvidia.com/v1/genai/
+  dossier: "output/images"     # ou les images sont enregistrees
+  etapes: 30                   # etapes de diffusion (1 a 50) : plus = plus fin mais plus lent
+  cfg_scale: 3.5               # fidelite a la description
+  timeout: 120                 # secondes max par image
+  traduire: true               # description traduite en anglais par le modele local (FLUX la comprend mieux)
+  affichage: "hud"             # hud = vue image du HUD (galerie) ; visionneuse = visionneuse de Windows
+                               # cle : FLUX1_API_KEY et FLUX1_KEY_EXPIRY (AAAA-MM-JJ) dans .env, jamais ici
+
+
+video:                         # generation de videos HyperFrames (tools/video.py) - LOCAL
+  # Prerequis : Node.js (https://nodejs.org) et FFmpeg dans le PATH
+  # Par defaut, les videos sont enregistrees dans output/video/ et copiees dans Telechargements.
+  # Decommente pour definir un dossier de sortie personnalise :
+  # dossier_sortie: "C:\\Users\\TonNom\\Videos\\Jarvis"
+
+schema:                        # schemas electroniques SchemDraw (tools/schema_electronique.py) - LOCAL
+  dossier: "output/schemas"    # SVG + script SchemDraw de chaque version
+  norme: "iec"                 # iec = symboles europeens (resistance rectangulaire) ; ieee = americains
+  tentatives: 4                # essais ecris -> lance -> repare
+  timeout: 30                  # secondes max d'execution d'un script
+  affichage: "hud"             # hud = vue « Schema » du HUD ; visionneuse = application des .svg
+                               # le modele qui ecrit le script : cad.modele_ollama en mode local
+
+recherche:                     # « trouve ma datasheet », « ou est mon CV » (tools/recherche.py)
+  dossiers_projets: []         # dossiers de projets en plus (ex. ["D:/Projets", "~/Arduino"]) ;
+                               #   Documents, Telechargements, Bureau, Images, Videos, Musique et les
+                               #   dossiers de projets du profil (source, STM32CubeIDE...) sont deja fouilles
+  budget: 4                    # secondes max d'une recherche sans index (au-dela : propose l'index)
+  index_age_max: 24            # heures : un index plus vieux est ignore (« construis l'index » le refait)
+
+quotidien:                     # assistant du quotidien : cuisine, courses, lieux (tools/quotidien.py) - recherche WEB
+  validite_jours: 3            # au-dela, Jarvis redemande si tu es toujours dans la meme ville (aucune ville par defaut)
+  afficher_liens: true         # ouvre la vue « Quotidien » du HUD (reponse + liens cliquables)
+                               # la localisation courante est dans donnees/quotidien.json (jamais versionne)
+
+ocr:                           # texte des images et PDF scannes, Tesseract local (core/ocr.py)
+  tesseract: ""                # chemin de tesseract.exe ; vide = PATH puis C:\Program Files\Tesseract-OCR
+  tessdata: ""                 # dossier des langues ; vide = donnees/tessdata (fra + eng), sinon celui de Tesseract
+  langues: "fra+eng"           # documents en francais, datasheets en anglais
+  dpi: 300                     # resolution du rendu des pages de PDF scannes
+  pages_max: 30                # pages lues au plus par PDF scanne
+
+fichiers:                      # fichiers locaux : PDF, Word, audio, video, images (tools/fichiers.py)
+  contexte: 12288              # jetons de contexte Ollama pour resumer / interroger un document
+  timeout: 240                 # secondes max par reponse du modele sur un document
+  morceaux_max: 8              # long document : nombre de parties resumees au plus (~9 000 caracteres chacune)
+  ouvrir_page: true            # question sur un PDF : l'ouvrir dans Brave a la page de la reponse
+  traduire_mots: true          # mots-cles anglais proposes par le modele local (datasheets en anglais)
+
+clap:                          # reveil par double claquement de mains (core/clap_detector.py)
+  actif: true                  # en plus de « Hey Jarvis » ; false = desactive
+  pendant_musique: false       # false = claps ignores quand le lecteur de Jarvis joue (batterie)
+  # Reglages fins : valeurs par defaut en haut de core/clap_detector.py. Decommente pour surcharger.
+  # seuil: 0.30                # niveau de crete 0-1 ; faux reveils -> monter ; claps rates -> baisser
+  # attaque_min: 4.0           # debut du son X fois plus fort que les 10 ms d'avant (voix : attaque douce)
+  # brillance_min: 0.55        # aigus du son (voix ~0.1-0.5, clap ~0.6-1.3)
+  # facteur_fond: 6.0          # le clap doit etre X fois plus fort que le bruit de fond
+  # duree_max: 0.25            # un son plus long n'est pas un clap (voix, musique)
+  # ecart_min: 0.10            # ecart entre les deux claps, en secondes
+  # ecart_max: 0.60
+  # pause_apres_reveil: 1.5
+  # Calibrer (Jarvis arrete) : uv run python -m core.clap_detector

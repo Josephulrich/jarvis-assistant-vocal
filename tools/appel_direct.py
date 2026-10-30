@@ -42,7 +42,7 @@ _RACINE = Path(__file__).resolve().parent.parent
 # /stream y est montee par monter_ws(). Ici on ne garde que l'etat des appels.
 _RESULTATS = {}        # callSid -> {"event": Event, "echanges": [...], "statut": str}
 
-_TRANSCRIPTEUR = None   # np.float32 (16kHz) -> texte, fourni par jarvis14
+_TRANSCRIPTEUR = None   # np.float32 (16kHz) -> texte, fourni par jarvis
 _CLIENT = None
 
 
@@ -344,7 +344,7 @@ def _twiml_stream(objectif, contraintes):
     confirmation=True,
     annonce=_annonce,
     lent=True,
-    phrase_attente="Je passe l'appel et je gere la conversation, ca peut prendre un moment.",
+    phrase_attente="Je passe l'appel et je gere la conversation, ça peut prendre un moment.",
     mcp_expose=False,
 )
 def call_and_book(numero: str, objectif: str, contraintes: str = "") -> str:
@@ -409,5 +409,5 @@ def call_and_book(numero: str, objectif: str, contraintes: str = "") -> str:
     if not echanges:
         return "L'appel a eu lieu mais je n'ai pas capte d'echange exploitable."
     dernier = " ".join(t for q, t in echanges[-3:])
-    return (f"Appel termine ({res.get('statut','fin')}). Voici comment ca s'est fini : "
+    return (f"Appel termine ({res.get('statut','fin')}). Voici comment ça s'est fini : "
             f"{dernier}. Le detail complet est dans logs/calls.")

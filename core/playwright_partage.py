@@ -1,6 +1,6 @@
 """Instance Playwright partagee (une seule pour tout le process).
 
-Les outils reservation (navigateur pilote) et navigateur (connexion a Chrome)
+Les outils reservation (navigateur pilote) et navigateur (connexion a Brave)
 utilisent Playwright dans le meme thread ; on ne demarre qu'une instance pour
 eviter tout conflit de boucle interne.
 """

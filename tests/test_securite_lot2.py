@@ -48,7 +48,7 @@ class ContenuExterneTest(unittest.TestCase):
         self.assertIsNone(registre.annonce_en_attente())
 
     def test_poste_principal_et_satellite_utilisent_le_balisage(self):
-        for fichier in ("jarvis14.py", "core/satellite.py"):
+        for fichier in ("jarvis.py", "core/satellite.py"):
             source = (ROOT / fichier).read_text(encoding="utf-8")
             with self.subTest(fichier=fichier):
                 self.assertIn("registre.baliser_externe(", source)

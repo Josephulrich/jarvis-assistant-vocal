@@ -13,6 +13,7 @@ réflexe, en local (doctrine règle 3).
 Réglages : config.yaml section `scenes`. Non exposé au MCP (physique/local).
 """
 import datetime
+import logging
 import threading
 import time
 from pathlib import Path
@@ -20,6 +21,7 @@ from pathlib import Path
 from core.config import reglage
 from core.registre import outil
 
+LOG = logging.getLogger("jarvis.scenes")
 _RACINE = Path(__file__).resolve().parent.parent
 _ETAT = _RACINE / "notes" / ".scene_demarrage"        # notes/ est gitignoré
 _VERROU_DEMARRAGE = threading.Lock()
@@ -111,6 +113,9 @@ def _brief_hermes():
 def _accueil():
     """Accueil vocal du matin. Par défaut le BRIEF COMPLET (faire_brief : heure,
     météo, aperçu mails, deadlines) ; accueil court si scenes.brief_complet = false."""
+    if (reglage("proactivite.actif", False)
+            and reglage("proactivite.brief_matin", True)):
+        return ""
     if reglage("scenes.brief_complet", True):
         try:
             from tools.brief import faire_brief
@@ -182,7 +187,33 @@ def _preparer_scene_au_demarrage(forcer=False):
     _lumieres_du_moment()
 
     # 3) Accueil vocal : brief Hermes si dispo, sinon accueil court local.
-    texte = _brief_hermes() or _accueil()
+    if (reglage("proactivite.actif", False)
+            and reglage("proactivite.brief_matin", True)):
+        texte = ""
+    else:
+        hermes = _brief_hermes()
+        triage_opt_in = bool(reglage("mail.triage_demarrage", False))
+        if hermes:
+            texte = hermes
+            if triage_opt_in:
+                try:
+                    from tools.brief import _mails_du_brief
+                    mails = _mails_du_brief()
+                    if mails:
+                        texte += " " + mails
+                except Exception:
+                    LOG.exception("triage des mails au démarrage")
+        elif not reglage("scenes.brief_complet", True) and triage_opt_in:
+            texte = _accueil_court()
+            try:
+                from tools.brief import _mails_du_brief
+                mails = _mails_du_brief()
+                if mails:
+                    texte += " " + mails
+            except Exception:
+                LOG.exception("triage des mails au démarrage")
+        else:
+            texte = _accueil()
     return "Scène de démarrage jouée.", texte
 
 
@@ -205,7 +236,7 @@ def texte_scene_au_demarrage(forcer=False):
 
 
 def jouer_au_demarrage_async():
-    """Lance la scène du matin en tâche de fond (appelée par jarvis14 au boot)."""
+    """Lance la scène du matin en tâche de fond (appelée par jarvis au boot)."""
     if _deja_fait_aujourdhui() or not reglage("scenes.au_demarrage_actif", True):
         return
     threading.Thread(target=scene_au_demarrage, name="scene_demarrage", daemon=True).start()

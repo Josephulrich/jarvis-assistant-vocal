@@ -26,6 +26,30 @@ reste l'endroit où installer, tester ou supprimer les modèles et modifier les
 réglages avancés. Le HUD ne reçoit jamais les clés API : il ne voit que leur
 état « configurée / absente » et les noms des modèles/voix disponibles.
 
+Le journal de conversation du HUD inclut aussi une saisie texte (Entrée pour
+envoyer, Maj+Entrée pour une nouvelle ligne). Jusqu'à cinq fichiers PDF, Word,
+texte ou images raster (PNG, JPEG, GIF, BMP, WebP, TIFF) peuvent être sélectionnés
+ou déposés dans la fenêtre, dans la limite de 100 Mo par fichier. Leur texte est
+extrait localement (OCR pour les images et PDF scannés), sans conserver de copie
+jointe. Les formats non pris en charge
+comme ODT, tableurs, présentations, SVG ou HEIC sont refusés avec une explication.
+Une sélection de plus de 21 000 caractères extraits est signalée comme tronquée ;
+la réponse doit alors préciser qu'elle s'appuie sur un extrait et ne pas prétendre
+évaluer le document entier. Dans le chat écrit, Jarvis répond dans la langue de la
+question (pas celle du document) et affiche titres, paragraphes, listes et liens
+Markdown avec une mise en forme lisible. Le fil de discussion montre la question et
+le nom du fichier joint, pas le texte extrait du document ; cet extrait est transmis
+au modèle comme contexte pour répondre. Avant l'envoi, chaque pièce jointe apparaît
+dans une carte dédiée au-dessus du champ de saisie, avec son type, son nom, sa taille
+et un bouton pour la retirer. Le champ reste libre pour écrire la question voulue ;
+le texte du message n'est pas remplacé automatiquement par un résumé.
+Pour réviser un cours, joins le document puis demande explicitement des questions
+de révision.
+Le contenu du message suit ensuite le mode actif : Ollama en mode local, ou le
+fournisseur cloud configuré en mode hybride/qualité.
+Les réponses à une saisie texte sont affichées sans synthèse vocale. Une action
+qui exige une confirmation reste soumise à la confirmation vocale habituelle.
+
 **À la voix** : « **ouvre le tableau de configuration** » (ou « tableau de bord »,
 « ouvre le panneau ») → l'outil `ouvrir_panneau` (N1, local, non exposé au MCP)
 lance le navigateur sur cette page. Si le serveur n'est pas démarré, Jarvis le dit.

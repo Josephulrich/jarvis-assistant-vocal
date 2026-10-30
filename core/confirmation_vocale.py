@@ -5,7 +5,7 @@ entier, et jamais si la reponse contient une negation ou une hesitation : dans l
 doute, Jarvis annule. « Non, ne le fais pas » ou « toujours pas » ne valident
 donc rien, contrairement a une simple recherche de sous-chaine.
 
-Partage par le PC (jarvis14) et les satellites, pour qu'une meme phrase donne
+Partage par le PC (jarvis) et les satellites, pour qu'une meme phrase donne
 partout la meme decision.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from core.util import sans_accents
 _ACCORDS = frozenset({
     "oui", "ouais", "ouep", "ok", "okay", "yes", "confirme", "confirmer",
     "valide", "valider", "parfait", "carrement", "daccord", "envoie", "fais", "go",
+    "accepte", "accepter",
 })
 _ACCORDS_EXPRESSIONS = ("vas y", "d accord", "bien sur", "c est bon")
 
@@ -28,7 +29,7 @@ _NEGATIONS = frozenset({
     "annule", "annuler", "annulez", "arrete", "arreter", "stop", "attends", "attend",
     "attendez",
 })
-_NEGATIONS_EXPRESSIONS = ("laisse tomber", "plus tard", "je sais pas", "sais pas")
+_NEGATIONS_EXPRESSIONS = ("laisse tomber", "plus tard", "je sais pas", "sais pas", "reste en local", "rester en local")
 
 # Formules affirmatives qui contiennent « pas » sans etre un refus.
 _IDIOMES_POSITIFS = re.compile(r" pas de (?:souci|soucis|probleme|problemes) ")

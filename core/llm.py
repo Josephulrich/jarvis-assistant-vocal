@@ -8,13 +8,15 @@ Trois implementations, choisies par config.yaml :
 Les deux exposent la meme methode `repondre(systeme, historique, outils)` et
 renvoient un objet a la forme d'une reponse Anthropic (.stop_reason + .content,
 chaque bloc ayant .type / .text / .name / .input / .id). Ainsi la boucle de
-dialogue de jarvis14 ne change pas selon le provider.
+dialogue de jarvis ne change pas selon le provider.
 
 L'historique reste au format "content blocks" d'Anthropic ; OllamaProvider le
 traduit vers/depuis le format d'Ollama de facon interne.
 """
 import json
 import logging
+import threading
+import time
 
 # Magasin de certificats Windows (Malwarebytes intercepte le TLS : sans ca, les
 # appels a l'API Anthropic echouent en "certificate verify failed").
@@ -62,7 +64,7 @@ class ProviderLLM:
 # --------------------------------------------------------------- OpenAI (cloud)
 
 class OpenAIProvider(ProviderLLM):
-    """Adaptateur Responses API -> forme historique comprise par jarvis14."""
+    """Adaptateur Responses API -> forme historique comprise par jarvis."""
 
     nom = "OpenAI"
 
@@ -223,6 +225,250 @@ class ClaudeProvider(ProviderLLM):
         return rep
 
 
+
+# --------------------------------------------------------------- FreeLLMPool (cloud)
+
+class FreeLLMPoolProvider(ProviderLLM):
+    """Adaptateur cloud FreeLLMPool / multi-fournisseurs."""
+    nom = "FreeLLMPool"
+
+    def __init__(self, modele=None):
+        self.modele = modele or reglage("freellmpool.modele", "gpt-4o-mini")
+        self.url = reglage("freellmpool.url", "https://api.openai.com/v1")
+        self.cle = reglage("freellmpool.cle", reglage("openai.cle", ""))
+
+    def disponible(self):
+        return bool(self.cle)
+
+    def repondre(self, systeme, historique, outils):
+        from openai import OpenAI
+        client = OpenAI(base_url=self.url, api_key=self.cle or "dummy")
+        p = OpenAIProvider(modele=self.modele)
+        p.client = client
+        return p.repondre(systeme, historique, outils)
+
+
+def fournisseur_cloud():
+    """Sélectionne le provider cloud actif (freellmpool, openai ou claude)."""
+    fourn = str(reglage("cloud.fournisseur", "") or "").strip().lower()
+    if fourn == "freellmpool" or reglage("freellmpool.actif", False):
+        LOG.info("Routeur: appel du provider cloud FreeLLMPool")
+        return FreeLLMPoolProvider()
+    elif fourn == "claude" or (fourn == "anthropic" and not reglage("openai.cle", "")):
+        LOG.info("Routeur: appel du provider cloud Claude")
+        return ClaudeProvider(cloud.modele(qualite=False))
+    else:
+        LOG.info("Routeur: appel du provider cloud OpenAI / FreeLLMPool")
+        return OpenAIProvider(cloud.modele(qualite=False), qualite=False)
+
+
+def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
+    """Analyse une image d'écran avec un modèle de vision.
+
+    1. Tente un modèle local avec vision si configuré (ollama.modele_vision).
+    2. Sinon, demande confirmation cloud si requis et bascule vers freellmpool / cloud.
+    """
+    sys_prompt = systeme or (
+        "Tu es JARVIS. Tu aides l'utilisateur en observant une capture de son écran. "
+        "Réponds en français, avec concision, clarté et précision. Décris uniquement "
+        "ce qui répond directement à sa question."
+    )
+
+    # 1. Tentative locale si un modèle de vision Ollama est configuré
+    modele_vision_local = reglage("ollama.modele_vision", "")
+    if modele_vision_local:
+        hote = reglage("ollama.hote", "http://localhost:11434").rstrip("/")
+        try:
+            import requests
+            corps = {
+                "model": modele_vision_local,
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": question, "images": [image_b64]}
+                ],
+                "stream": False,
+                "options": {"temperature": 0.2}
+            }
+            r = requests.post(f"{hote}/api/chat", json=corps, timeout=60)
+            if r.status_code == 200:
+                texte = r.json().get("message", {}).get("content", "").strip()
+                if texte:
+                    return texte
+        except Exception as e:
+            LOG.warning("Échec vision locale (%s) : %s", modele_vision_local, e)
+
+    # 2. Modèle local sans vision -> demande de confirmation cloud
+    if not demander_confirmation_cloud("analyse visuelle de l'écran"):
+        return ("Je reste en local, mais mon modèle local actuel ne dispose pas "
+                "de vision pour analyser l'écran.")
+
+    # 3. Basculement vers FreeLLMPool / OpenAI
+    cle = reglage("freellmpool.cle", reglage("openai.cle", ""))
+    url = reglage("freellmpool.url", "https://api.openai.com/v1")
+    modele = reglage("freellmpool.modele_vision", reglage("freellmpool.modele", "gpt-4o-mini"))
+
+    if cle:
+        try:
+            from openai import OpenAI
+            client = OpenAI(base_url=url, api_key=cle)
+            rep = client.chat.completions.create(
+                model=modele,
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": question},
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}}
+                        ]
+                    }
+                ],
+                max_tokens=800,
+                temperature=0.3
+            )
+            return (rep.choices[0].message.content or "").strip()
+        except Exception as e:
+            LOG.exception("Échec analyse vision via FreeLLMPool/OpenAI : %s", e)
+
+    # 4. Repli sur cloud (Claude si présent)
+    try:
+        from core import cloud
+        if cloud.disponible():
+            return cloud.repondre_vision(sys_prompt, question, image_b64)
+    except Exception as e:
+        LOG.exception("Échec repli cloud vision : %s", e)
+
+    return "Impossible d'analyser l'écran : aucun fournisseur cloud avec vision n'est disponible."
+
+
+# --------------------------------------------------------------- Confirmation Cloud
+
+_CLOUD_AUTORISE_SESSION = False
+_EVENT_CONFIRMATION_CLOUD = threading.Event()
+_REPONSE_CONFIRMATION_CLOUD = None
+_VERROU_CONFIRMATION_CLOUD = threading.Lock()
+_ATTENTE_CONFIRMATION_CLOUD = False
+_RAISON_CONFIRMATION_CLOUD = ""
+
+
+def attente_confirmation_cloud() -> bool:
+    """Indique si une confirmation de basculement vers le cloud est actuellement en attente."""
+    return _ATTENTE_CONFIRMATION_CLOUD
+
+
+def raison_confirmation_cloud() -> str:
+    """Raison de la demande de basculement cloud en cours."""
+    return _RAISON_CONFIRMATION_CLOUD
+
+
+def resoudre_confirmation_cloud(reponse: str | bool) -> bool:
+    """Résout une demande de confirmation de basculement cloud ('oui', 'non', 'toujours', etc.)."""
+    global _REPONSE_CONFIRMATION_CLOUD, _CLOUD_AUTORISE_SESSION
+    from core.confirmation_vocale import OUI, TOUJOURS, interpreter_confirmation
+
+    decision = False
+    memoriser = False
+    if isinstance(reponse, bool):
+        decision = reponse
+    else:
+        interp = interpreter_confirmation(str(reponse))
+        if interp == TOUJOURS:
+            decision = True
+            memoriser = True
+        elif interp == OUI:
+            decision = True
+        else:
+            decision = False
+
+    with _VERROU_CONFIRMATION_CLOUD:
+        if memoriser and reglage("routage.memoire_session", True):
+            _CLOUD_AUTORISE_SESSION = True
+            LOG.info("Confirmation cloud : mémorisé pour toute la session.")
+        _REPONSE_CONFIRMATION_CLOUD = decision
+        _EVENT_CONFIRMATION_CLOUD.set()
+
+    return decision
+
+
+def reinitialiser_session_cloud():
+    """Réinitialise la mémoire de session du basculement cloud."""
+    global _CLOUD_AUTORISE_SESSION
+    _CLOUD_AUTORISE_SESSION = False
+
+
+def demander_confirmation_cloud(raison: str = "") -> bool:
+    """Demande l'accord de l'utilisateur (vocal et visuel HUD) avant d'envoyer des données au cloud.
+
+    Garantit la confidentialité en local : aucun appel cloud n'est exécuté sans accord explicite.
+    Retourne True si accepté, False si refusé ou expiré au bout de 30 secondes (défaut local).
+    """
+    global _ATTENTE_CONFIRMATION_CLOUD, _RAISON_CONFIRMATION_CLOUD, _REPONSE_CONFIRMATION_CLOUD
+
+    # 1. Vérifie si la confirmation est activée dans la config
+    if not reglage("routage.demander_confirmation_cloud", True):
+        LOG.info("Confirmation cloud désactivée par configuration : basculement direct autorisé.")
+        return True
+
+    # 2. Vérifie la mémoire de session
+    if reglage("routage.memoire_session", True) and _CLOUD_AUTORISE_SESSION:
+        LOG.info("Confirmation cloud accordée via mémoire de session (%s).", raison)
+        return True
+
+    with _VERROU_CONFIRMATION_CLOUD:
+        _ATTENTE_CONFIRMATION_CLOUD = True
+        _RAISON_CONFIRMATION_CLOUD = raison
+        _REPONSE_CONFIRMATION_CLOUD = None
+        _EVENT_CONFIRMATION_CLOUD.clear()
+
+    # 3. Notification visuelle au HUD
+    try:
+        import hud
+        hud.confirmation_cloud(True, raison=raison)
+    except Exception:
+        pass
+
+    # 4. Annonce vocale
+    question_vocale = "J'ai besoin de plus de puissance pour cette tâche. Puis-je utiliser le cloud ?"
+    try:
+        from core import voix
+        voix.parler(question_vocale)
+    except Exception:
+        try:
+            from core import tts
+            module_tts = tts.tts()
+            if module_tts:
+                res = module_tts.synthetiser(tts.prononcer(question_vocale))
+                if res:
+                    import sounddevice as sd
+                    audio, freq = res
+                    sd.play(audio, freq)
+                    sd.wait()
+        except Exception:
+            LOG.info("(Demande vocale non émise) %s", question_vocale)
+
+    # 5. Attente de la réponse de l'utilisateur (30s max)
+    LOG.info("En attente de confirmation utilisateur pour le basculement cloud (%s, 30s max)...", raison)
+    signale = _EVENT_CONFIRMATION_CLOUD.wait(timeout=30.0)
+
+    with _VERROU_CONFIRMATION_CLOUD:
+        _ATTENTE_CONFIRMATION_CLOUD = False
+        decision_recue = _REPONSE_CONFIRMATION_CLOUD
+
+    # 6. Masquage du bandeau sur le HUD
+    try:
+        import hud
+        hud.confirmation_cloud(False)
+    except Exception:
+        pass
+
+    if not signale or decision_recue is not True:
+        LOG.info("Basculement cloud refusé ou délai expiré (réponse=%s, timeout=%s). Maintien en local.",
+                 decision_recue, not signale)
+        return False
+
+    LOG.info("Basculement cloud accepté par l'utilisateur (raison: %s).", raison)
+    return True
+
 # --------------------------------------------------------------- Ollama (local)
 
 class OllamaProvider(ProviderLLM):
@@ -316,20 +562,53 @@ class OllamaProvider(ProviderLLM):
     def repondre(self, systeme, historique, outils):
         messages = self._traduire(systeme, historique)
         tools = self._outils(outils)
+
+        # 1. Vérification du contexte lourd
+        seuil = int(reglage("routage.seuil_contexte_lourd", 12000))
+        taille_contexte = sum(len(m.get("content", "")) for m in messages if isinstance(m.get("content", ""), str))
+
+        if taille_contexte > seuil:
+            LOG.info("ollama: contexte lourd détecté (%d caractères > seuil %d)", taille_contexte, seuil)
+            if demander_confirmation_cloud("contexte lourd"):
+                LOG.info("Routeur: basculement cloud autorisé pour contexte lourd. Appel de freellmpool/cloud.")
+                return fournisseur_cloud().repondre(systeme, historique, outils)
+            else:
+                LOG.info("Routeur: basculement cloud refusé. Tentative forcée en local.")
+                try:
+                    return self._parser(self._chat(messages, tools))
+                except Exception as e:
+                    LOG.warning("ollama: échec en local sur contexte lourd après refus du cloud: %s", e)
+                    return Reponse("end", [Bloc("text", text=(
+                        "Je reste en local, mais je ne peux pas traiter cette demande car elle est trop lourde."))])
+
+        # 2. Exécution locale normale avec repli cloud sur confirmation en cas d'échec
         try:
             return self._parser(self._chat(messages, tools))
         except Exception as e:
-            LOG.warning("ollama: 1er essai en echec (%s), retry plus directif", e)
-            # Retry unique, avec une consigne plus stricte sur l'appel d'outil.
-            nudge = ("Rappel : pour agir, appelle l'outil approprie via un tool call "
-                     "avec des arguments JSON valides ; sinon reponds simplement en texte.")
-            try:
-                return self._parser(self._chat(messages, tools, nudge=nudge))
-            except Exception:
-                LOG.exception("ollama: echec apres retry")
+            import requests
+            est_connexion = isinstance(e, (ConnectionError, requests.exceptions.ConnectionError, requests.exceptions.Timeout))
+            if est_connexion:
+                LOG.warning("ollama: service local non joignable (%s), passage immédiat au basculement", e)
+            else:
+                LOG.warning("ollama: 1er essai en échec (%s), retry plus directif", e)
+                nudge = ("Rappel : pour agir, appelle l'outil approprié via un tool call "
+                         "avec des arguments JSON valides ; sinon réponds simplement en texte.")
+                try:
+                    return self._parser(self._chat(messages, tools, nudge=nudge))
+                except Exception as e_retry:
+                    LOG.exception("ollama: échec après retry")
+            if demander_confirmation_cloud("échec du modèle local"):
+                LOG.info("Routeur: basculement cloud autorisé après échec local. Appel de freellmpool/cloud.")
+                try:
+                    return fournisseur_cloud().repondre(systeme, historique, outils)
+                except Exception as err_cloud:
+                    LOG.exception("Échec également du fournisseur cloud: %s", err_cloud)
+                    return Reponse("end", [Bloc("text", text=(
+                        f"Le modèle local et le cloud ont tous deux échoué : {err_cloud}"))])
+            else:
+                LOG.info("Routeur: basculement cloud refusé après échec local. Maintien en local.")
                 return Reponse("end", [Bloc("text", text=(
-                    "Desole, le modele local n'a pas reussi a traiter la demande "
-                    "correctement. Reessaie en reformulant, ou repasse en mode cloud."))])
+                    "Je reste en local, mais je ne peux pas traiter cette demande car le modèle local a échoué."))])
 
 
 # --------------------------------------------------------------- fabrique

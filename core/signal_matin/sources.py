@@ -17,6 +17,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Protocol
 
+from core import modules
 from core.config import reglage
 
 from .models import (
@@ -372,7 +373,7 @@ def _date_time(value: object) -> dt.datetime | None:
 
 
 def _content_tasks(now: dt.datetime) -> tuple[list[TaskItem], DataSourceStatus]:
-    if not reglage("signal_matin.suivi", True):
+    if not (modules.actif("suivi") and reglage("signal_matin.suivi", True)):
         return [], DataSourceStatus(
             name="Suivi contenu", state=DataState.DISABLED,
             detail="Exclu par la configuration.",
@@ -413,7 +414,7 @@ def _content_tasks(now: dt.datetime) -> tuple[list[TaskItem], DataSourceStatus]:
 
 
 def _loopstr_tasks() -> tuple[list[TaskItem], DataSourceStatus]:
-    if not reglage("signal_matin.loopstr", True):
+    if not (modules.actif("loopstr") and reglage("signal_matin.loopstr", True)):
         return [], DataSourceStatus(
             name="Loopstr", state=DataState.DISABLED, detail="Exclu par la configuration.",
         )
@@ -465,7 +466,7 @@ def _hermes_digest() -> tuple[list[DigestItem], DataSourceStatus]:
 
 
 def _instagram_digest() -> tuple[list[DigestItem], DataSourceStatus]:
-    if not bool(reglage("signal_matin.reseaux_sociaux", True)):
+    if not (modules.actif("instagram") and reglage("signal_matin.reseaux_sociaux", True)):
         return [], DataSourceStatus(
             name="Instagram", state=DataState.DISABLED,
             detail="Exclu par la configuration.",
@@ -525,7 +526,7 @@ def _instagram_digest() -> tuple[list[DigestItem], DataSourceStatus]:
 
 
 def _discord_digest() -> tuple[list[DigestItem], DataSourceStatus]:
-    if not bool(reglage("signal_matin.discord", True)):
+    if not (modules.actif("discord_bot") and reglage("signal_matin.discord", True)):
         return [], DataSourceStatus(
             name="Discord", state=DataState.DISABLED,
             detail="Exclu par la configuration.",

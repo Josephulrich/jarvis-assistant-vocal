@@ -42,7 +42,7 @@ me anyway (you can translate as needed).
    dependencies, asks for my keys (cloud mode) or checks Ollama (local mode), tests
    everything, and ends with a spoken welcome message.
 4. If the installer gets stuck, diagnose with `python scripts/doctor.py`.
-5. Launch the assistant: `uv run python jarvis14.py` (or `python jarvis14.py`), then say
+5. Launch the assistant: `uv run python jarvis.py` (or `python jarvis.py`), then say
    "Hey Jarvis".
 
 **The 10 most common errors (use these to troubleshoot me, don't guess):**

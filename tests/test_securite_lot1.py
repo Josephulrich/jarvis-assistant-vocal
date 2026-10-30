@@ -154,8 +154,8 @@ class AstraTest(unittest.TestCase):
         self.assertFalse(reponse["attente_confirmation"])
 
     def test_poste_principal_confirme_astra(self):
-        # jarvis14 est trop lourd a importer (micro, Whisper) : controle statique.
-        source = (ROOT / "jarvis14.py").read_text(encoding="utf-8")
+        # jarvis est trop lourd a importer (micro, Whisper) : controle statique.
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         self.assertIn('decision = Decision("outil", "controle_pc_astra", {"tache": decision.tache})', source)
         self.assertNotIn("texte = executer_controle(decision.tache)", source)
 
@@ -172,7 +172,7 @@ class McpTest(unittest.TestCase):
                     self.assertEqual(o.nom, "stop_record")
 
     def test_serveur_mcp_sans_auto_confirmation(self):
-        source = (ROOT / "jarvis" / "mcp_server.py").read_text(encoding="utf-8")
+        source = (ROOT / "jarvis_mcp" / "mcp_server.py").read_text(encoding="utf-8")
         self.assertNotIn('k.pop("confirm"', source)
 
 

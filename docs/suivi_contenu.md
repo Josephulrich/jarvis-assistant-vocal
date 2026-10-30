@@ -52,7 +52,7 @@ inspirations du vault avec tes contenus en cours** et proposer quoi prioriser
 (skill `analyser-vault`). Les trois outils d'écriture ci-dessus ne sont **pas**
 exposés au MCP : le distant ne peut pas modifier ton pipeline.
 
-> Après ajout de l'outil, **redémarre le serveur MCP** (`python -m jarvis.mcp_server`)
+> Après ajout de l'outil, **redémarre le serveur MCP** (`python -m jarvis_mcp.mcp_server`)
 > pour qu'Hermes voie `etat_contenus`.
 
 ## Configuration (`config.yaml`)

@@ -92,7 +92,7 @@ class TranscripteurCloudTest(unittest.TestCase):
 
 class IntegrationTest(unittest.TestCase):
     def test_jarvis_ne_charge_plus_faster_whisper_au_demarrage(self):
-        source = (ROOT / "jarvis14.py").read_text(encoding="utf-8")
+        source = (ROOT / "jarvis.py").read_text(encoding="utf-8")
         self.assertNotIn("\nfrom faster_whisper import WhisperModel\n", source.split("def ")[0])
         self.assertIn("transcription.repli_cloud(", source)
 

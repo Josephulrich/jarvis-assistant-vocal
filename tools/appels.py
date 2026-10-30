@@ -28,7 +28,7 @@ from core.registre import outil
 LOG = logging.getLogger("jarvis")
 _RACINE = Path(__file__).resolve().parent.parent
 
-# Transcripteur injecte par jarvis14 (reutilise le Whisper deja charge).
+# Transcripteur injecte par jarvis (reutilise le Whisper deja charge).
 _TRANSCRIPTEUR = None
 
 # Prefixes surtaxes / interdits par defaut (France), testes sur la forme NATIONALE
@@ -38,7 +38,7 @@ _INTERDITS_DEFAUT = ["089", "0899", "3", "118", "10"]
 
 
 def definir_transcripteur(fn):
-    """jarvis14 fournit ici une fonction chemin_audio -> texte (Whisper deja charge)."""
+    """jarvis fournit ici une fonction chemin_audio -> texte (Whisper deja charge)."""
     global _TRANSCRIPTEUR
     _TRANSCRIPTEUR = fn
 
@@ -179,7 +179,7 @@ def _twiml(message):
     confirmation=True,
     annonce=_annonce,
     lent=True,
-    phrase_attente="Je passe l'appel, ca peut prendre une minute.",
+    phrase_attente="Je passe l'appel, ça peut prendre une minute.",
     mcp_expose=False,
 )
 def call_with_message(numero: str, message: str) -> str:

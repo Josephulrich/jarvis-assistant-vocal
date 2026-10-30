@@ -135,7 +135,9 @@ def _systeme(piece):
         base += (f" CONTEXTE : ce satellite est dans « {piece} ». Si l'utilisateur "
                  f"parle d'une lumière/pièce SANS préciser laquelle, utilise « {piece} » "
                  "par défaut.")
-    return base
+    from core import personnalite
+    return base + " " + personnalite.identite(reglage("assistant.createur", "")
+                                              or reglage("assistant.prenom_utilisateur", ""))
 
 
 class _Session:
@@ -275,8 +277,8 @@ def _whisper():
 def _tts_pcm(texte):
     """Synthétise `texte` -> (pcm_bytes 16-bit LE mono, frequence_hz) ou (b"", 0)."""
     try:
-        from core.tts import tts
-        res = tts().synthetiser(texte)
+        from core.tts import prononcer, tts
+        res = tts().synthetiser(prononcer(texte))
         if not res:
             return b"", 0
         import numpy as np
@@ -506,6 +508,7 @@ def traiter_texte(session, phrase):
     from core.routage_intentions import modules_pour_phrase
     modules_outils = modules_pour_phrase(phrase)
     faits = []
+    dernier_resultat = [""]       # resultat reel du dernier outil, si la reponse est vide
     max_tours = max(1, min(int(reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels = max(1, min(int(reglage("assistant.max_appels_outils", 12) or 12), 30))
     timeout_tour = max(15.0, min(
@@ -535,9 +538,11 @@ def traiter_texte(session, phrase):
             texte = " ".join(b.text for b in rep.content
                              if getattr(b, "type", None) == "text").strip()
             texte = nettoyer_reponse_vocale(texte)
-            session.historique.append({"role": "assistant", "content": texte or "C'est fait."})
-            return {"reponse": texte or ("C'est fait." if faits else "D'accord."),
-                    "attente_confirmation": False}
+            # Meme garde-fou que le PC : aucune action annoncee sans outil execute.
+            from core import honnetete
+            texte = honnetete.verifier(texte or dernier_resultat[0], len(faits))
+            session.historique.append({"role": "assistant", "content": texte})
+            return {"reponse": texte, "attente_confirmation": False}
 
         session.historique.append({"role": "assistant", "content": rep.content})
         nouveaux = [b for b in rep.content if getattr(b, "type", None) == "tool_use"]
@@ -576,6 +581,7 @@ def traiter_texte(session, phrase):
                         "attente_confirmation": True}
             res = _executer_outil(b.name, b.input or {})
             faits.append(b.name)
+            dernier_resultat[0] = str(res)
             resultats.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": registre.baliser_externe(b.name, str(res))})
             if b.name in registre.SOURCES_EXTERNES:

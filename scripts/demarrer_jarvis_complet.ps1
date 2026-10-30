@@ -27,7 +27,7 @@ if (-not (Test-Path $uv)) { $uv = "uv" }
 if (-not (Listening 8765)) {
   $env:JARVIS_MCP_TRANSPORT = "http"
   $p = Start-Process $uv `
-    -ArgumentList "run","--directory",$jarvis,"python","-m","jarvis.mcp_server" `
+    -ArgumentList "run","--directory",$jarvis,"python","-m","jarvis_mcp.mcp_server" `
     -WindowStyle Hidden -PassThru -WorkingDirectory $jarvis `
     -RedirectStandardOutput "$jarvis\logs\jarvis-mcp-http.log" `
     -RedirectStandardError "$jarvis\logs\jarvis-mcp-http.err.log"
@@ -66,12 +66,12 @@ if ($mcpUp -and (Test-Path $tunnel)) {
 
 # 3) Jarvis vocal — ANTI-DOUBLON : ne lance que s'il ne tourne pas déjà.
 $deja = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
-        Where-Object { $_.CommandLine -match 'jarvis14\.py' }
+        Where-Object { $_.CommandLine -match 'jarvis\.py' }
 if ($deja) {
   Log "Jarvis vocal déjà lancé (PID $($deja.ProcessId -join ', ')) -> rien à faire"
 } else {
   Log "lancement du Jarvis vocal via $uv"
-  Start-Process $uv -ArgumentList "run","python","jarvis14.py" `
+  Start-Process $uv -ArgumentList "run","python","jarvis.py" `
     -WorkingDirectory $jarvis -WindowStyle Minimized
 }
 Log "=== fait ==="

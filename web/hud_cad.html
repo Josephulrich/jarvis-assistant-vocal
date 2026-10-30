@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS · CAO</title>
+<!--
+  Apercu 3D de la piece ou de la maquette generee par tools/cad.py, servi par hud.py sur /cad.
+  - Lit l'etat sur /api/cad/etat (statut, progression, dimensions, composants, vue) toutes les 0,8 s.
+  - Piece unique : /cad/apercu.stl. Maquette : un STL par composant (/cad/apercu/N.stl),
+    colores par categorie, avec legende et VUE ECLATEE (curseur + axe Tout/X/Y/Z, ou a la voix).
+  - Rendu filaire facon HUD : aretes vives lumineuses + maillage tres discret.
+  - « Valider » appelle /api/cad/valider : export STEP dans output/cad/. Rien n'est ecrit
+    dans output/cad avant : les etapes Apercu -> Ta validation -> Fichier STEP l'affichent.
+  Three.js (MIT) est embarque dans web/vendor/three/ : aucun acces internet.
+-->
+<style>
+  @font-face { font-family: "Geist Mono"; src: url("/web/polices/GeistMono.woff2") format("woff2");
+               font-weight: 100 900; }
+  :root {
+    --fond: #000306;
+    --cyan: #00e5ff;
+    --cyan-doux: rgba(0, 229, 255, 0.55);
+    --cyan-faible: rgba(0, 229, 255, 0.22);
+    --texte: #cdf9ff;
+    --ambre: #ffb547;
+    --rouge: #ff5d6c;
+    --mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--fond); color: var(--texte); overflow: hidden;
+               font: 13px/1.5 var(--mono); }
+  canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* lignes de balayage tres legeres + vignette : texture d'ecran */
+  .ecran::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgba(0, 229, 255, 0.025) 0 1px, transparent 1px 3px),
+                radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.65));
+  }
+  .equerre { position: fixed; width: 26px; height: 26px; border: 1px solid var(--cyan-doux);
+             z-index: 2; pointer-events: none; }
+  .equerre.hg { top: 16px; left: 16px; border-right: none; border-bottom: none; }
+  .equerre.hd { top: 16px; right: 16px; border-left: none; border-bottom: none; }
+  .equerre.bg { bottom: 16px; left: 16px; border-right: none; border-top: none; }
+  .equerre.bd { bottom: 16px; right: 16px; border-left: none; border-top: none; }
+
+  .calque { position: fixed; z-index: 3; }
+  .lueur { text-shadow: 0 0 8px rgba(0, 229, 255, 0.7); }
+  .etiquette { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;
+               color: var(--cyan-doux); }
+
+  /* titre + legende des composants, a gauche */
+  .titre { top: 30px; left: 36px; max-width: min(520px, 46vw); }
+  .titre h1 { font-size: 15px; font-weight: 500; letter-spacing: 0.3em; color: var(--cyan); }
+  .titre p { margin-top: 8px; color: var(--texte); font-size: 14px; opacity: 0.9; }
+  .titre .note { font-size: 11.5px; color: var(--ambre); opacity: 0.85; margin-top: 4px; display: none; }
+  .composants { margin-top: 16px; max-height: calc(100vh - 470px); overflow-y: auto; display: none;
+                padding-right: 6px; }
+  .composants li { list-style: none; display: flex; gap: 8px; align-items: baseline;
+                   padding: 2px 6px; font-size: 12px; cursor: default; border-left: 2px solid transparent; }
+  .composants li:hover { background: rgba(0, 229, 255, 0.08); border-left-color: var(--cyan); }
+  .composants i { width: 8px; height: 8px; flex: none; border-radius: 1px; transform: translateY(1px); }
+  .composants span.cat { color: var(--cyan-doux); font-size: 10.5px; margin-left: auto; padding-left: 10px; }
+
+  /* etapes : apercu -> validation -> STEP */
+  .etapes { list-style: none; display: flex; gap: 6px; margin: 10px 0 4px; padding: 0; }
+  .etapes li { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; padding: 4px 10px;
+               border: 1px solid var(--cyan-faible); color: var(--cyan-doux); opacity: 0.55; }
+  .etapes li b { font-weight: 400; margin-right: 6px; }
+  .etapes li.encours { opacity: 1; color: var(--cyan); border-color: var(--cyan);
+                       box-shadow: 0 0 12px rgba(0, 229, 255, 0.3); }
+  .etapes li.fait { opacity: 0.9; color: #6dffb0; border-color: rgba(109, 255, 176, 0.45); }
+
+  /* statut, en haut a droite */
+  .statut { top: 30px; right: 36px; text-align: right; }
+  .pastille { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px;
+              border: 1px solid var(--cyan-faible); font-size: 11px; letter-spacing: 0.16em;
+              text-transform: uppercase; color: var(--cyan); }
+  .pastille i { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan);
+                box-shadow: 0 0 8px var(--cyan); }
+  .pastille.travail i { animation: clignote 0.9s infinite alternate; }
+  .pastille.erreur { color: var(--rouge); border-color: rgba(255, 93, 108, 0.5); }
+  .pastille.erreur i { background: var(--rouge); box-shadow: 0 0 8px var(--rouge); }
+  .pastille.exporte { color: #6dffb0; border-color: rgba(109, 255, 176, 0.5); }
+  .pastille.exporte i { background: #6dffb0; box-shadow: 0 0 8px #6dffb0; }
+  @keyframes clignote { to { opacity: 0.2; } }
+  .statut .message { margin-top: 10px; max-width: 420px; margin-left: auto; color: var(--texte);
+                     opacity: 0.85; font-size: 12.5px; }
+  .statut .message.erreur { color: var(--rouge); opacity: 1; }
+
+  /* mesures, en bas a gauche */
+  .mesures { bottom: 34px; left: 36px; }
+  .mesures dl { display: grid; grid-template-columns: auto auto; gap: 4px 18px; margin-top: 8px; }
+  .mesures dt { color: var(--cyan-doux); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+  .mesures dd { color: var(--texte); font-variant-numeric: tabular-nums; }
+
+  /* vue eclatee, en bas au centre */
+  .eclate { bottom: 34px; left: 50%; transform: translateX(-50%); display: none;
+            flex-direction: column; align-items: center; gap: 8px;
+            padding: 10px 14px; border: 1px solid var(--cyan-faible); background: rgba(0, 6, 10, 0.6); }
+  .eclate .ligne { display: flex; align-items: center; gap: 10px; }
+  .eclate input[type=range] { width: 220px; accent-color: var(--cyan); }
+  .eclate .valeur { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+  .axes button { padding: 6px 12px; font-size: 11px; }
+  .axes button.actif { background: rgba(0, 229, 255, 0.22); box-shadow: 0 0 12px rgba(0, 229, 255, 0.35); }
+
+  /* actions, en bas a droite */
+  .actions { bottom: 34px; right: 36px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+  .boutons { display: flex; gap: 10px; }
+  button {
+    font: 12px var(--mono); letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--cyan); background: rgba(0, 229, 255, 0.06);
+    border: 1px solid var(--cyan-doux); padding: 12px 18px; cursor: pointer;
+    transition: background 0.15s, box-shadow 0.15s;
+  }
+  button:hover:not(:disabled) { background: rgba(0, 229, 255, 0.16);
+                                box-shadow: 0 0 18px rgba(0, 229, 255, 0.35); }
+  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  button.principal { color: #001014; background: var(--cyan); border-color: var(--cyan);
+                     box-shadow: 0 0 22px rgba(0, 229, 255, 0.45); }
+  button.principal:hover:not(:disabled) { background: #5ff1ff; }
+  .fichiers { font-size: 12px; color: #6dffb0; text-align: right; }
+  .aide { font-size: 11px; color: var(--cyan-doux); }
+
+  /* attente centrale pendant la generation */
+  .attente { inset: 0; display: none; place-items: center; pointer-events: none; }
+  .attente.visible { display: grid; }
+  .anneau { width: 120px; height: 120px; border-radius: 50%;
+            border: 1px solid var(--cyan-faible); border-top-color: var(--cyan);
+            box-shadow: 0 0 30px rgba(0, 229, 255, 0.25); animation: tourne 1.4s linear infinite; }
+  .attente p { margin-top: 18px; text-align: center; }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .anneau, .pastille.travail i { animation: none; } }
+  @media (max-width: 1100px) { .eclate { bottom: 150px; } }
+</style>
+<script type="importmap">
+  { "imports": { "three": "/web/vendor/three/three.module.min.js" } }
+</script>
+</head>
+<body class="ecran">
+  <canvas id="scene" aria-label="Apercu 3D"></canvas>
+  <span class="equerre hg"></span><span class="equerre hd"></span>
+  <span class="equerre bg"></span><span class="equerre bd"></span>
+
+  <header class="calque titre">
+    <h1 class="lueur">JARVIS · CAO</h1>
+    <p id="description">En attente d'une conception.</p>
+    <ol class="etapes" aria-label="Etapes">
+      <li id="etape1"><b>1</b>Apercu 3D</li>
+      <li id="etape2"><b>2</b>Ta validation</li>
+      <li id="etape3"><b>3</b>Fichier STEP</li>
+    </ol>
+    <p class="note" id="note">Maquette conceptuelle : formes simplifiees, dimensions indicatives.</p>
+    <ul class="composants" id="composants" aria-label="Composants"></ul>
+  </header>
+
+  <section class="calque statut" aria-live="polite">
+    <span class="pastille" id="pastille"><i></i><span id="statutTexte">Inactif</span></span>
+    <p class="message" id="message">Demande a Jarvis : « cree-moi un PCB… », « modelise un support en L… »</p>
+  </section>
+
+  <div class="calque attente" id="attente">
+    <div><div class="anneau"></div><p class="etiquette lueur" id="attenteTexte">Modelisation</p></div>
+  </div>
+
+  <section class="calque mesures" aria-label="Mesures">
+    <span class="etiquette">Encombrement</span>
+    <dl>
+      <dt>X</dt><dd id="dimX">—</dd>
+      <dt>Y</dt><dd id="dimY">—</dd>
+      <dt>Z</dt><dd id="dimZ">—</dd>
+      <dt>Volume</dt><dd id="volume">—</dd>
+      <dt>Composants</dt><dd id="nbPieces">—</dd>
+    </dl>
+  </section>
+
+  <section class="calque eclate" id="eclate" aria-label="Vue eclatee">
+    <div class="ligne">
+      <span class="etiquette">Vue eclatee</span>
+      <input type="range" id="niveauEclate" min="0" max="100" value="0" aria-label="Niveau d'eclatement">
+      <span class="valeur" id="valeurEclate">0 %</span>
+    </div>
+    <div class="ligne axes" id="axes">
+      <button type="button" data-axe="tout" class="actif">Tout</button>
+      <button type="button" data-axe="x">Axe X</button>
+      <button type="button" data-axe="y">Axe Y</button>
+      <button type="button" data-axe="z">Axe Z</button>
+    </div>
+  </section>
+
+  <section class="calque actions">
+    <div class="fichiers" id="fichiers"></div>
+    <div class="boutons">
+      <button type="button" id="recentrer">Recentrer</button>
+      <button type="button" class="principal" id="valider" disabled>Valider · exporter STEP</button>
+    </div>
+    <span class="aide">Souris : glisser pour tourner · molette pour zoomer · clic droit pour deplacer</span>
+  </section>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "/web/vendor/three/OrbitControls.js";
+import { STLLoader } from "/web/vendor/three/STLLoader.js";
+
+const $ = (id) => document.getElementById(id);
+const CYAN = 0x00e5ff;
+const reduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Couleur par categorie de composant (meme famille lumineuse que le HUD).
+const COULEURS = {
+  structure: 0x00e5ff, electronique: 0x3dffa8, mecanique: 0x9ad7ff, actionneur: 0xffb547,
+  capteur: 0x5aa9ff, alimentation: 0xff6b81, connectique: 0xffe066, interface: 0xc792ff,
+};
+
+// ------------------------------------------------------------- scene
+
+const canvas = $("scene");
+const rendu = new THREE.WebGLRenderer({ canvas, antialias: true });
+rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+rendu.setClearColor(0x000306, 1);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x000306, 0.0018);   // les lignes lointaines s'estompent
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 10000);
+camera.position.set(140, 110, 160);
+
+const controles = new OrbitControls(camera, canvas);
+controles.enableDamping = true;
+controles.dampingFactor = 0.08;
+controles.autoRotate = !reduit;            // la piece tourne lentement sur elle-meme
+controles.autoRotateSpeed = 0.9;
+// La rotation automatique s'arrete pendant la manipulation et reprend 3 s apres.
+let reprise = 0;
+controles.addEventListener("start", () => { controles.autoRotate = false; clearTimeout(reprise); });
+controles.addEventListener("end", () => {
+  reprise = setTimeout(() => { controles.autoRotate = !reduit; }, 3000);
+});
+
+// Socle HUD : grille et anneau gradue, mis a l'echelle de la piece au chargement.
+const socle = new THREE.Group();
+scene.add(socle);
+
+function construireSocle(taille) {
+  socle.clear();
+  const grille = new THREE.GridHelper(taille * 3, 24, CYAN, CYAN);
+  grille.material.transparent = true;
+  grille.material.opacity = 0.10;
+  socle.add(grille);
+
+  const rayon = taille * 1.1;
+  const points = [];
+  for (let i = 0; i <= 128; i++) {
+    const a = (i / 128) * Math.PI * 2;
+    points.push(new THREE.Vector3(Math.cos(a) * rayon, 0, Math.sin(a) * rayon));
+  }
+  socle.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+    new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.45 })));
+
+  const graduations = [];
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2, l = i % 6 === 0 ? 0.08 : 0.035;
+    graduations.push(new THREE.Vector3(Math.cos(a) * rayon, 0, Math.sin(a) * rayon),
+                     new THREE.Vector3(Math.cos(a) * rayon * (1 + l), 0, Math.sin(a) * rayon * (1 + l)));
+  }
+  socle.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(graduations),
+    new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.6 })));
+}
+construireSocle(60);
+
+// ------------------------------------------------------------- pieces / composants
+
+const modele = new THREE.Group();
+scene.add(modele);
+const chargeur = new STLLoader();
+// Chaque composant : { groupe, materiaux, centre (Vector3), decalage cible/courant }.
+let composants = [];
+let tailleModele = 80;
+
+// Materiaux additifs : les lignes qui se croisent s'additionnent et « brillent ».
+const additif = (couleur, opacite) => new THREE.LineBasicMaterial({
+  color: couleur, transparent: true, opacity: opacite,
+  blending: THREE.AdditiveBlending, depthWrite: false,
+});
+
+function groupeFilaire(geometrie, couleur) {
+  const groupe = new THREE.Group();
+  const materiaux = {
+    // 1. Volume a peine suggere (cache aussi les aretes arriere, en partie).
+    volume: new THREE.MeshBasicMaterial({ color: couleur, transparent: true, opacity: 0.05,
+      depthWrite: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    maillage: additif(couleur, 0.07),   // 2. maillage triangule tres discret
+    aretes: additif(couleur, 0.95),     // 3. aretes vives : le dessin principal
+    halo: additif(couleur, 0.25),       // 4. halo : aretes un peu agrandies
+  };
+  groupe.add(new THREE.Mesh(geometrie, materiaux.volume));
+  // Gros maillage (modele telecharge) : sans le maillage triangule, illisible et lourd.
+  if (geometrie.getAttribute("position").count < 150000)
+    groupe.add(new THREE.LineSegments(new THREE.WireframeGeometry(geometrie), materiaux.maillage));
+  const aretes = new THREE.EdgesGeometry(geometrie, 20);
+  groupe.add(new THREE.LineSegments(aretes, materiaux.aretes));
+  const halo = new THREE.LineSegments(aretes, materiaux.halo);
+  halo.scale.setScalar(1.004);
+  groupe.add(halo);
+  return { groupe, materiaux };
+}
+
+function afficherComposants(geometries, details) {
+  modele.clear();
+  composants = [];
+  // CadQuery a l'axe Z vers le haut ; Three.js a l'axe Y : on bascule TOUT pareil,
+  // puis on centre l'ensemble et on le pose sur le socle (positions relatives gardees).
+  const boite = new THREE.Box3();
+  geometries.forEach((g) => { g.rotateX(-Math.PI / 2); g.computeBoundingBox(); boite.union(g.boundingBox); });
+  const centre = boite.getCenter(new THREE.Vector3());
+  geometries.forEach((g) => { g.translate(-centre.x, -boite.min.y, -centre.z); g.computeBoundingBox(); });
+  const taille = boite.getSize(new THREE.Vector3());
+  tailleModele = Math.max(taille.x, taille.y, taille.z) || 1;
+  const centreModele = new THREE.Vector3(0, taille.y / 2, 0);
+
+  geometries.forEach((g, i) => {
+    const d = details[i] || {};
+    const couleur = details.length > 1 ? (COULEURS[d.categorie] || CYAN) : CYAN;
+    const { groupe, materiaux } = groupeFilaire(g, couleur);
+    modele.add(groupe);
+    composants.push({ groupe, materiaux, nom: d.nom || "Piece", categorie: d.categorie || "",
+      centre: g.boundingBox.getCenter(new THREE.Vector3()).sub(centreModele),
+      taille: g.boundingBox.getSize(new THREE.Vector3()),
+      cible: new THREE.Vector3() });
+  });
+  construireSocle(tailleModele / 1.6);
+  cadrer(tailleModele, taille.y);
+  dernierCadrage = [tailleModele, taille.y];
+  remplirLegende();
+  calculerEclatement();
+}
+
+function cadrer(grand = 80, hauteur = 40) {
+  const distance = grand * 2.4;
+  controles.target.set(0, hauteur / 2, 0);
+  camera.position.set(distance * 0.75, hauteur / 2 + distance * 0.55, distance * 0.85);
+  camera.near = grand / 100;
+  camera.far = grand * 100;
+  camera.updateProjectionMatrix();
+  scene.fog.density = 0.9 / (grand * 6);
+  controles.update();
+}
+let dernierCadrage = [80, 40];
+
+function chargerGeometrie(url) {
+  return new Promise((ok, ko) => chargeur.load(url, ok, undefined, ko));
+}
+
+// Un STL telecharge est un maillage unique : on le decoupe en parties connexes (triangles
+// qui partagent des sommets) pour pouvoir l'eclater. Les plus petites sont regroupees.
+function separerParties(geometrie, maxParties = 60) {
+  const pos = geometrie.getAttribute("position");
+  const n = pos.count, nbTri = Math.floor(n / 3);
+  if (nbTri < 2) return [geometrie];
+  geometrie.computeBoundingBox();
+  const eps = Math.max(geometrie.boundingBox.getSize(new THREE.Vector3()).length() * 1e-6, 1e-9);
+  const ids = new Int32Array(n), table = new Map();
+  for (let i = 0; i < n; i++) {
+    const cle = `${Math.round(pos.getX(i) / eps)},${Math.round(pos.getY(i) / eps)},${Math.round(pos.getZ(i) / eps)}`;
+    let id = table.get(cle);
+    if (id === undefined) { id = table.size; table.set(cle, id); }
+    ids[i] = id;
+  }
+  const parent = new Int32Array(table.size).map((_, i) => i);
+  const racine = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const unir = (a, b) => { a = racine(a); b = racine(b); if (a !== b) parent[a] = b; };
+  for (let t = 0; t < nbTri; t++) { unir(ids[3 * t], ids[3 * t + 1]); unir(ids[3 * t], ids[3 * t + 2]); }
+  const groupes = new Map();
+  for (let t = 0; t < nbTri; t++) {
+    const r = racine(ids[3 * t]);
+    if (!groupes.has(r)) groupes.set(r, []);
+    groupes.get(r).push(t);
+  }
+  if (groupes.size < 2) return [geometrie];
+  let listes = [...groupes.values()].sort((a, b) => b.length - a.length);
+  if (listes.length > maxParties) {
+    const reste = listes.slice(maxParties - 1).flat();
+    listes = listes.slice(0, maxParties - 1).concat([reste]);
+    listes.petites = true;
+  }
+  const parties = listes.map((triangles) => {
+    const tableau = new Float32Array(triangles.length * 9);
+    triangles.forEach((t, k) => {
+      for (let s = 0; s < 3; s++) {
+        const i = 3 * t + s;
+        tableau.set([pos.getX(i), pos.getY(i), pos.getZ(i)], k * 9 + s * 3);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(tableau, 3));
+    g.computeVertexNormals();
+    return g;
+  });
+  parties.petites = Boolean(listes.petites);
+  return parties;
+}
+
+async function charger(version, infos) {
+  const details = (infos && infos.pieces) || [];
+  try {
+    let geometries = details.length > 1
+      ? await Promise.all(details.map((d) => chargerGeometrie(`/cad/apercu/${d.fichier}.stl?v=${version}`)))
+      : [await chargerGeometrie(`/cad/apercu.stl?v=${version}`)];
+    if (infos && infos.separer && geometries.length === 1) {
+      const parties = separerParties(geometries[0]);
+      const noms = parties.map((_, i) => (parties.petites && i === parties.length - 1)
+        ? "Petites parties" : `Partie ${i + 1}`);
+      afficherComposants(parties, parties.length > 1
+        ? noms.map((nom) => ({ nom, categorie: "structure" })) : [{}]);
+      return;
+    }
+    afficherComposants(geometries, details.length > 1 ? details : [details[0] || {}]);
+  } catch (err) {
+    afficherMessage("Impossible de charger l'apercu.", true);
+  }
+}
+
+// ------------------------------------------------------------- legende
+
+function remplirLegende() {
+  const liste = $("composants");
+  liste.replaceChildren();
+  const plusieurs = composants.length > 1;
+  liste.style.display = plusieurs ? "block" : "none";
+  $("note").textContent = importe ? `Modele telecharge : ${sourceModele}`
+    : "Maquette conceptuelle : formes simplifiees, dimensions indicatives.";
+  $("note").style.display = importe || (plusieurs && conceptuelle) ? "block" : "none";
+  $("eclate").style.display = plusieurs ? "flex" : "none";
+  $("nbPieces").textContent = String(composants.length);
+  if (!plusieurs) return;
+  composants.forEach((c, i) => {
+    const li = document.createElement("li");
+    const pastille = document.createElement("i");
+    pastille.style.background = "#" + (COULEURS[c.categorie] || CYAN).toString(16).padStart(6, "0");
+    const nom = document.createElement("span");
+    nom.textContent = c.nom;
+    const cat = document.createElement("span");
+    cat.className = "cat";
+    cat.textContent = c.categorie;
+    li.append(pastille, nom, cat);
+    li.addEventListener("mouseenter", () => surligner(i));
+    li.addEventListener("mouseleave", () => surligner(-1));
+    liste.appendChild(li);
+  });
+}
+
+function surligner(indice) {
+  composants.forEach((c, i) => {
+    const actif = indice < 0 || i === indice;
+    c.materiaux.aretes.opacity = actif ? 0.95 : 0.12;
+    c.materiaux.halo.opacity = actif ? (indice < 0 ? 0.25 : 0.6) : 0.03;
+    c.materiaux.maillage.opacity = actif ? 0.07 : 0.01;
+    c.materiaux.volume.opacity = actif ? (indice < 0 ? 0.05 : 0.15) : 0.01;
+  });
+}
+
+// ------------------------------------------------------------- vue eclatee
+
+let niveau = 0, axe = "tout", etendueAxe = 0;
+// Axe demande (repere CAO, Z en haut) -> axe Three.js (Y en haut, Y CAO = -Z Three).
+const AXES = { x: ["x", 1], y: ["z", -1], z: ["y", 1] };
+
+function calculerEclatement() {
+  const n = composants.length;
+  if (n < 2) return;
+  if (axe === "tout") {
+    // Chaque composant s'eloigne du centre de la maquette (vers le haut s'il y est).
+    composants.forEach((c) => {
+      const dir = c.centre.lengthSq() > 1e-6 ? c.centre.clone().normalize() : new THREE.Vector3(0, 1, 0);
+      c.cible.copy(dir.multiplyScalar((c.centre.length() * 1.2 + tailleModele * 0.25) * niveau));
+    });
+    return;
+  }
+  // Selon un axe : les composants sont ranges DANS L'ORDRE de leur position sur cet axe et
+  // EMPILES selon leur taille reelle, avec un jeu entre chacun : a 100 %, plus aucun ne se
+  // recouvre (une vis sort de son ecrou, des puces collees sur un PCB se separent).
+  const [cle, signe] = AXES[axe];
+  const ordre = composants.map((c, i) => [c.centre[cle] * signe, i]).sort((a, b) => a[0] - b[0]);
+  const jeu = tailleModele * 0.12;
+  let curseur = 0;
+  const visees = ordre.map(([, i]) => {
+    const t = composants[i].taille[cle];
+    const centre = curseur + t / 2;
+    curseur += t + jeu;
+    return centre;
+  });
+  // Beaucoup de pieces (moteur importe) : la pile complete serait immense et illisible.
+  // On la comprime pour qu'elle tienne dans ~3 fois la taille du modele (l'ordre reste).
+  const limite = tailleModele * 3;
+  const k = curseur - jeu > limite ? limite / (curseur - jeu) : 1;
+  for (let r = 0; r < visees.length; r++) visees[r] *= k;
+  etendueAxe = (curseur - jeu) * k;
+  const decalage = etendueAxe / 2;                // la pile reste centree sur la maquette
+  const milieu = ordre.reduce((s, [v]) => s + v, 0) / n;
+  ordre.forEach(([v, i], rang) => {
+    const c = composants[i];
+    c.cible.set(0, 0, 0);
+    c.cible[cle] = (visees[rang] - decalage + milieu - v) * niveau * signe;
+  });
+}
+
+function reglerEclatement(nouveauNiveau, nouvelAxe) {
+  if (nouveauNiveau != null) niveau = Math.max(0, Math.min(1, nouveauNiveau));
+  if (nouvelAxe) axe = nouvelAxe;
+  $("niveauEclate").value = Math.round(niveau * 100);
+  $("valeurEclate").textContent = Math.round(niveau * 100) + " %";
+  document.querySelectorAll("#axes button").forEach((b) => b.classList.toggle("actif", b.dataset.axe === axe));
+  calculerEclatement();
+  // La maquette eclatee occupe plus de place : la camera recule d'autant.
+  if (composants.length > 1) {
+    const etendue = axe === "tout" ? 0 : etendueAxe * niveau * 1.1;
+    cadrer(Math.max(tailleModele * (1 + niveau * 1.3), etendue), dernierCadrage[1]);
+  }
+}
+
+$("niveauEclate").addEventListener("input", (e) => reglerEclatement(Number(e.target.value) / 100));
+document.querySelectorAll("#axes button").forEach((b) =>
+  b.addEventListener("click", () => reglerEclatement(niveau || 0.6, b.dataset.axe)));
+
+// ------------------------------------------------------------- etat (sondage)
+
+const LIBELLES = { vide: "Inactif", generation: "Conception", pret: "Apercu pret",
+                   erreur: "Echec", export: "Export", exporte: "Exporte" };
+let versionAffichee = -1, versionVue = -1, conceptuelle = true, importe = false, sourceModele = "";
+const ETAPES = {   // statut -> [etape 1, 2, 3] : "" | "encours" | "fait"
+  generation: ["encours", "", ""], pret: ["fait", "encours", ""], erreur: ["", "", ""],
+  export: ["fait", "fait", "encours"], exporte: ["fait", "fait", "fait"], vide: ["", "", ""],
+};
+
+function afficherMessage(texte, erreur = false) {
+  $("message").textContent = texte || "";
+  $("message").classList.toggle("erreur", erreur);
+}
+
+function fmt(n, unite) { return n == null ? "—" : `${Number(n).toLocaleString("fr-FR")} ${unite}`.trim(); }
+
+function appliquerEtat(e) {
+  $("description").textContent = e.description || "En attente d'une conception.";
+  $("statutTexte").textContent = LIBELLES[e.statut] || e.statut;
+  const pastille = $("pastille");
+  pastille.className = "pastille" + ({ generation: " travail", export: " travail",
+    erreur: " erreur", exporte: " exporte" }[e.statut] || "");
+  afficherMessage(e.message, e.statut === "erreur");
+
+  const attente = e.statut === "generation";
+  $("attente").classList.toggle("visible", attente);
+  $("attenteTexte").textContent = e.tentatives > 1 && e.tentative > 1
+    ? `Correction ${e.tentative}/${e.tentatives}`
+    : ({ assemblage: "Nomenclature", import: "Chargement" }[e.mode] || "Modelisation");
+
+  $("valider").disabled = !["pret", "exporte"].includes(e.statut);
+  $("valider").textContent = e.statut === "exporte" ? "Exporter a nouveau" : "Valider · exporter STEP";
+  $("fichiers").textContent = (e.fichiers || []).length ? "→ " + e.fichiers.join("  ·  ") : "";
+
+  (ETAPES[e.statut] || ETAPES.vide).forEach((c, i) => { $("etape" + (i + 1)).className = c; });
+  // Modele telecharge : ni etapes ni validation, il existe deja en fichier.
+  importe = e.mode === "import";
+  sourceModele = e.source || "";
+  document.querySelector(".etapes").style.display = importe ? "none" : "flex";
+  $("valider").style.display = importe ? "none" : "";
+
+  const infos = e.infos || {};
+  conceptuelle = infos.conceptuelle !== false;
+  const d = infos.dimensions;
+  $("dimX").textContent = d ? fmt(d[0], "mm") : "—";
+  $("dimY").textContent = d ? fmt(d[1], "mm") : "—";
+  $("dimZ").textContent = d ? fmt(d[2], "mm") : "—";
+  $("volume").textContent = e.infos ? fmt(infos.volume, "mm³") : "—";
+  $("nbPieces").textContent = e.infos ? String((infos.pieces || []).length || 1) : "—";
+
+  if (e.version > 0 && e.version !== versionAffichee && e.statut !== "generation") {
+    versionAffichee = e.version;
+    charger(e.version, infos);
+  }
+  if (e.vue && e.vue.version !== versionVue) {           // « eclate la vue » dit a Jarvis
+    versionVue = e.vue.version;
+    reglerEclatement(e.vue.eclate, e.vue.axe);
+  }
+}
+
+async function sonder() {
+  try {
+    const rep = await fetch("/api/cad/etat", { cache: "no-store" });
+    appliquerEtat(await rep.json());
+  } catch (err) {
+    afficherMessage("Jarvis ne repond pas (serveur du HUD arrete ?).", true);
+  }
+}
+setInterval(sonder, 800);
+sonder();
+
+// ------------------------------------------------------------- actions
+
+$("recentrer").addEventListener("click", () => cadrer(...dernierCadrage));
+$("valider").addEventListener("click", async () => {
+  $("valider").disabled = true;
+  afficherMessage("Export du STEP...");
+  try {
+    const rep = await fetch("/api/cad/valider", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Jarvis-HUD": "1" },
+      body: "{}",
+    });
+    const d = await rep.json();
+    afficherMessage(d.message, !d.ok);
+  } catch (err) {
+    afficherMessage("Export impossible : Jarvis ne repond pas.", true);
+  }
+  sonder();
+});
+
+// ------------------------------------------------------------- boucle de rendu
+
+function redimensionner() {
+  const l = window.innerWidth, h = window.innerHeight;
+  rendu.setSize(l, h, false);
+  camera.aspect = l / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", redimensionner);
+redimensionner();
+
+const horloge = new THREE.Clock();
+function animer() {
+  requestAnimationFrame(animer);
+  if (document.hidden) return;
+  const t = horloge.getElapsedTime();
+  socle.rotation.y = -t * 0.05;                       // l'anneau gradue derive doucement
+  // Les composants glissent en douceur vers leur position eclatee.
+  for (const c of composants) c.groupe.position.lerp(c.cible, reduit ? 1 : 0.12);
+  controles.update();
+  rendu.render(scene, camera);
+}
+animer();
+</script>
+</body>
+</html>

@@ -1,29 +1,29 @@
-# Assistance sur ton navigateur Chrome
+# Assistance sur ton navigateur Brave
 
-Jarvis peut t'assister pendant que tu surfes sur **ton** Chrome : ouvrir un
+Jarvis peut t'assister pendant que tu surfes sur **ton** Brave : ouvrir un
 onglet, resumer/traduire la page active, gerer les onglets, et agir (clic,
 scroll, remplir un champ) avec le modèle cloud actif.
 
 C'est distinct de la **reservation** (docs/reservation.md), qui tourne sur un
 profil Playwright separe. Ici, c'est ton navigateur.
 
-## Lancer « Chrome + Jarvis »
+## Lancer « Brave + Jarvis »
 
 **Automatique** : depuis peu, si tu demandes une action navigateur (« ouvre
-YouTube ») **sans** avoir lance Chrome, Jarvis le **lance tout seul** (profil dedie
-« ChromeJarvis », port de debug) puis se connecte. Plus besoin du raccourci a la main.
+YouTube ») **sans** avoir lance Brave, Jarvis le **lance tout seul** (profil dedie
+« BraveJarvis », port de debug) puis se connecte. Plus besoin du raccourci a la main.
 
-**Manuel (optionnel)** : tu peux toujours double-cliquer **`Chrome + Jarvis.bat`**
+**Manuel (optionnel)** : tu peux toujours double-cliquer **`Brave + Jarvis.bat`**
 (a la racine du projet) pour l'ouvrir a l'avance.
 
-> **Pourquoi un profil dedie ?** Depuis Chrome 136 (tu as la 150), Google
-> **interdit** le debug a distance sur le profil par defaut, pour la securite.
-> Le raccourci ouvre donc un profil Chrome dedie « ChromeJarvis ». **Connecte-toi
+> **Pourquoi un profil dedie ?** Comme Chrome depuis sa version 136, Brave (base
+> Chromium) **interdit** le debug a distance sur le profil par defaut, pour la securite.
+> Le raccourci ouvre donc un profil Brave dedie « BraveJarvis ». **Connecte-toi
 > une fois** aux sites ou tu veux de l'aide (Google, YouTube...) : ca reste
 > memorise. Tes mots de passe ne passent jamais par Jarvis.
 
 Si le lancement automatique échoue, Jarvis le signale clairement et propose le
-raccourci « Chrome + Jarvis » comme solution manuelle.
+raccourci « Brave + Jarvis » comme solution manuelle.
 
 ## Ce que tu peux dire
 
@@ -36,7 +36,7 @@ raccourci « Chrome + Jarvis » comme solution manuelle.
 | « accepte les cookies », « descends aux commentaires », « mets la video en pause » | `browser_interact` |
 
 `browser_open` reste disponible en mode local : le raisonnement demeure dans
-Ollama, puis Chrome ouvre uniquement le site explicitement demandé. Les noms
+Ollama, puis Brave ouvre uniquement le site explicitement demandé. Les noms
 usuels (`Netflix`, `YouTube`, `Twitch`...) et les domaines (`netflix.com`) sont
 normalisés par le code. Même si un petit modèle choisit par erreur
 `ouvrir_application`, Jarvis reroute la demande vers le navigateur.
@@ -47,7 +47,7 @@ avec `launch_app`; il n'est pas nécessaire d'y ajouter les sites web.
 Exemple combine : « Jarvis, resume-moi cette page et note les points importants » ->
 il lit l'onglet actif, te resume, et enregistre dans tes notes.
 
-## Securite (ton Chrome = tes sessions connectees)
+## Securite (ton Brave = tes sessions connectees)
 
 - **Domaines proteges** (`config.yaml -> navigateur.domaines_proteges` : banque,
   impots, sante...) : Jarvis peut **lire** la page si tu le demandes, mais **n'y

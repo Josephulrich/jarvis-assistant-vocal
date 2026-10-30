@@ -12,6 +12,7 @@ wheels/
 .venv.stale-*/
 
 # Secrets et donnees personnelles (ne JAMAIS versionner)
+donnees/
 config.yaml
 desktop_agent/config.yaml
 desktop_agent/.venv/
@@ -29,6 +30,7 @@ memoire.json
 memory.json
 google_credentials.json
 google_token.json*
+google_mail_token.json*
 notes/
 reminders.json
 satellite_pi/config.yaml
@@ -77,3 +79,6 @@ musique/captures/
 # Cockpit : donnees financieres PERSO (tout le dossier sauf l'exemple versionne).
 finances/*
 !finances/abonnements.example.yaml
+
+# Captures d'ecran temporaires du HUD (contenu personnel)
+web/temp/

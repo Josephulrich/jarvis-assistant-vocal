@@ -15,7 +15,7 @@ défaut (même garde que le panneau) : rien ne sort, aucune donnée exposée au 
 cockpit:
   actif: true
   ecran: 0          # 0 = principal, 1 = 2e écran…
-  navigateur: ""    # chemin chrome/edge ; vide = auto-détection
+  navigateur: ""    # chemin brave/edge ; vide = auto-détection
 ```
 
 Au démarrage de Jarvis, le cockpit s'ouvre en fenêtre app. Sinon, à la main :

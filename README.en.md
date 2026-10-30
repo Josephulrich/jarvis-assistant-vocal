@@ -38,6 +38,16 @@ Zero ([options and protocol](docs/satellite.md) ·
 ## ✨ Features
 
 - 🎙️ **Voice-first** — wake word (openWakeWord), local transcription (Whisper), spoken replies
+- ✋ **Voice barge-in** — while Jarvis speaks, say "stop", "wait" or "be quiet" (in French: « stop », « attends », « tais-toi ») and it stops and listens. An echo canceller removes its own voice from the mic, so it never interrupts itself ([docs/interruption.md](docs/interruption.md))
+- 🛠️ **Voice CAD** — simple parts modelled with CadQuery (Docker), 3D preview in the HUD, discussion, and a **STEP file only after you approve**; real threaded fasteners, 3-axis exploded view; complex objects searched on GrabCAD ([docs/cad.md](docs/cad.md))
+- ⚡ **Voice-driven circuit schematics** — "draw a MOSFET driver": real IEC-standard symbols (SchemDraw), never block diagrams; unreadable drawings (overlaps, dangling wires, floating pins) are rejected and repaired; editable by voice ("add a pull-up resistor"); SVG in `output/schemas/` and a HUD view ([docs/schemas.md](docs/schemas.md))
+- 🧊 **Universal 3D viewer** — STEP/STP (named parts), IGES, BREP, STL, OBJ, PLY, OFF and zip archives, shown as a wireframe in the HUD with an exploded view ([docs/cad.md](docs/cad.md#visualiseur-3d-universel))
+- 📂 **Local files** — tolerant search on the PC ("my tax notice" finds `Avis_d_impot_2026…`), priority folders, optional SQLite index, **the PC first, the Internet only if you ask**; audio/video playback (mpv.net), images, PDF, DOCX ([docs/fichiers.md](docs/fichiers.md))
+- 📑 **Datasheets and documentation** — "what's the max voltage?": Jarvis opens the doc on your PC, answers **with the page and section**, and opens the PDF at that page ([docs/fichiers.md](docs/fichiers.md#consulter-une-documentation-datasheet-manuel-notice))
+- 🔎 **OCR** — text from images and scanned PDFs, French and English, fully local (Tesseract) ([docs/fichiers.md](docs/fichiers.md#texte-des-images-et-des-pdf-scannés-ocr))
+- 🎨 **Image generation** — FLUX.1-dev through the NVIDIA API, HUD image view, key in `.env` with an expiry warning, honest errors ([docs/images.md](docs/images.md))
+- 🍳 **Everyday assistant** — recipes, groceries, shopping and places through web search, **with no assumed city** and a search radius; never claims real-time prices ([docs/quotidien.md](docs/quotidien.md))
+- ✅ **Tasks and notes** — add, tick off, remove, list; local SQLite, nothing is permanently deleted ([docs/taches.md](docs/taches.md))
 - 👁️ **Screen vision** — "what's this error?", "read this", "translate that" (screenshot → LLM)
 - 💡 **Smart home** — Philips Hue (on/off, brightness, color), light scenes & moods
 - 🎬 **Streaming** — OBS control (stream, record, scenes, replay buffer)
@@ -47,11 +57,11 @@ Zero ([options and protocol](docs/satellite.md) ·
 - 💬 **Discord** — mentions + daily channel digest
 - 📸 **Instagram** — followers & video views vs. yesterday (multi-account)
 - 🍽️ **Web reservations** — books restaurants/appointments via a real browser (Playwright)
-- 🌐 **Browser assistant** — summarize/translate the active tab, manage tabs, act on pages (your real Chrome)
+- 🌐 **Browser assistant** — summarize/translate the active tab, manage tabs, act on pages (your real Brave)
 - 📞 **Phone calls** — Twilio: play a message, or a real-time conversation (make a reservation by phone)
 - 🧠 **Long-term memory** — remembers your preferences, people, projects
 - 📱 **iPhone bridge** — send ideas/notes and commands from the Shortcuts app (Siri as a remote control)
-- 🎭 **Personalities** — sarcastic butler, neutral, concise — switch by voice
+- 🎭 **Personalities** — sarcastic butler, neutral, concise — switch by voice; whatever the personality, Jarvis knows **who built it** (you, never a company)
 - 🏠 **Presence** — pings your phone, triggers scenes when you leave/return
 - 🚀 **Automatic startup & scenes** — starts Jarvis and its local chain at sign-in, runs a first-start daily weather/calendar brief, and prepares a clean shutdown
 - 🌤️ **Utilities** — weather, timers, time/date
@@ -93,8 +103,13 @@ flowchart LR
 
     TOOLS -.-> HOME[💡 Hue / 🎬 OBS / 🖥️ PC]
     TOOLS -.-> NET[📅 Calendar / 📧 Mail / 💬 Discord / 📸 Instagram]
-    TOOLS -.-> CDP[🌐 Chrome via CDP]
+    TOOLS -.-> CDP[🌐 Brave via CDP]
     TOOLS -.-> TW[📞 Twilio calls]
+    TOOLS -.-> CAD[🛠️ CadQuery in Docker<br/>3D preview · STEP]
+    TOOLS -.-> FIC[📂 Files · OCR · datasheets]
+    TOOLS -.-> IMG[🎨 NVIDIA images]
+    SPK -.->|echo canceller reference| STOP[✋ «stop» said over Jarvis]
+    Mic --> STOP
     TOOLS -.->|delegates thinking| HERMES[🧠 Hermes<br/>local deliberative agent]
     TOOLS -.-> MCP[[🔌 MCP server]]
     HERMES -.->|reads safe tools| MCP
@@ -125,6 +140,12 @@ for the honest reliability breakdown (a 7B model handles the core home/PC tools 
 **Local hardware (honest):** Whisper `medium` ≈ 2–3 GB VRAM, `qwen3.5:4b` (Q4) ≈ 3 GB — a
 **6 GB** GPU (RTX 2060/3060) runs both comfortably; `qwen3.5:9b` (~6 GB) needs more headroom.
 `python scripts/doctor.py` suggests a model for your VRAM. Piper is real-time on CPU.
+CAD uses `qwen3:8b` and `qwen2.5-coder:7b`: on an **8 GB** card (RTX 4070), Jarvis unloads
+the chat model while designing ([docs/cad.md](docs/cad.md#mémoire-graphique-8-go)).
+
+**Optional building blocks:** Docker Desktop (CAD), mpv.net (audio/video), Tesseract (OCR),
+an NVIDIA key (images, the only cloud feature in this list). Without them, the related tool
+explains what is missing instead of failing silently.
 
 ## 🚀 One-click Windows install
 
@@ -146,7 +167,7 @@ Requirements: **Python 3.13**, [uv](https://docs.astral.sh/uv/), Windows 11, a m
 uv sync
 uv run playwright install chromium        # for web reservations / browser
 copy config.example.yaml config.yaml      # then fill in what you need
-uv run python jarvis14.py
+uv run python jarvis.py
 ```
 
 Say **"Hey Jarvis"**. Configure either the selected cloud provider's API key
@@ -189,7 +210,7 @@ Everything lives in a single **untracked** `config.yaml` (copy from
 | Presence detection | [docs/presence.md](docs/presence.md) |
 | Discord bot | [docs/discord.md](docs/discord.md) |
 | Twilio phone calls | [docs/appels.md](docs/appels.md) |
-| Browser (Chrome CDP) | [docs/navigateur.md](docs/navigateur.md) |
+| Browser (Brave CDP) | [docs/navigateur.md](docs/navigateur.md) |
 | Web reservations | [docs/reservation.md](docs/reservation.md) |
 | Instagram | [docs/instagram.md](docs/instagram.md) |
 | MCP server | [docs/mcp.md](docs/mcp.md) |
@@ -209,6 +230,13 @@ Everything lives in a single **untracked** `config.yaml` (copy from
 | **Google Home / Nest** *(experimental)* | [docs/google_home.md](docs/google_home.md) |
 | **Alexa / Echo** *(unofficial API)* | [docs/alexa.md](docs/alexa.md) |
 | **Perceived latency (UX)** | [docs/latency.md](docs/latency.md) |
+| **Voice barge-in (echo canceller)** | [docs/interruption.md](docs/interruption.md) |
+| **CAD, 3D preview and STEP/STL viewer** | [docs/cad.md](docs/cad.md) |
+| **Circuit schematics (SchemDraw)** | [docs/schemas.md](docs/schemas.md) |
+| **Local files, datasheets and OCR** | [docs/fichiers.md](docs/fichiers.md) |
+| **Image generation (NVIDIA FLUX.1-dev)** | [docs/images.md](docs/images.md) |
+| **Everyday assistant** | [docs/quotidien.md](docs/quotidien.md) |
+| **Tasks and notes** | [docs/taches.md](docs/taches.md) |
 
 ## 🛡️ Ethics & Safety
 
@@ -222,6 +250,9 @@ Trust is built in, not bolted on:
 - The assistant only confirms, by phone, what you validated **before** the call.
 - **N1/N2/N3 permissions** keep safe reads separate from sensitive and critical actions; N3 always requires a fresh local spoken confirmation and is never remotely executable.
 - **Hermes isolation** allows read-only safe tools and bounded draft output, never credentials or direct physical control.
+- **No fake success**: Jarvis only says "done" after the tool's real result; otherwise it says what failed and why.
+- **PC before the Internet**: file searches stay local; the web is only offered when nothing is found, and only with your consent.
+- **Honest identity**: Jarvis presents itself as the assistant its user built, never as a Microsoft, OpenAI, Alibaba or other company product.
 
 ## 🗺️ Roadmap
 
@@ -234,7 +265,14 @@ Trust is built in, not bolted on:
 - [ ] Low-cost satellite clients for reused Android phones and audio-capable ESP32 boards, using the same protocol while the PC remains the central brain
 - [ ] Optional low-cost cloud connectors for the Gemini free tier and DeepSeek, with tested tool calls, cost tracking, and local fallback when quotas are exhausted
 - [ ] Godox video-light control (currently Hue only)
-- [x] Notes / ideas (+ iPhone bridge via Shortcuts) — scheduled reminders next
+- [x] Notes / ideas (+ iPhone bridge via Shortcuts)
+- [x] Local **tasks and notes** (SQLite): add, tick off, remove, restore — timed reminders next
+- [x] **Voice CAD**: 3D preview, approval before STEP, threaded fasteners, exploded view, GrabCAD library
+- [x] **Universal 3D viewer** (STEP, IGES, BREP, STL, OBJ, PLY, OFF)
+- [x] **Circuit schematics** with standard symbols (SchemDraw), editable by voice
+- [x] **Local files**: tolerant search, media/PDF/DOCX reading, OCR, datasheet lookup with page references
+- [x] **Image generation** (NVIDIA FLUX.1-dev) and **everyday assistant**
+- [x] **Voice barge-in** with echo cancellation — validated on a simulated microphone, still to confirm on real hardware
 - [ ] Sentence-by-sentence streaming TTS (see [docs/latency.md](docs/latency.md))
 - [ ] 100% local browser loop: `qwen3.5` vision already reads button text (tested) — full page-driving still to validate
 - [ ] Automatic Instagram token refresh across restarts (partial today)

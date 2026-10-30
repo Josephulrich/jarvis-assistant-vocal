@@ -32,8 +32,8 @@ _PROC_CALIBRATION = None  # fenêtre de calibration locale, lancée à la voix
 _PROC_REGARD = None    # contrôle local du pointeur par les yeux
 _PROC_CAMERA_APP = None  # application qui fournit éventuellement la caméra virtuelle
 _CAMERA_APP_LANCEE_PAR_JARVIS = False
-_COUPER_TTS = None     # callback fourni par jarvis14 (couper_parole)
-_FEEDBACK = None       # callback fourni par jarvis14 (bip + flash HUD)
+_COUPER_TTS = None     # callback fourni par jarvis (couper_parole)
+_FEEDBACK = None       # callback fourni par jarvis (bip + flash HUD)
 _CURSEUR_LUM = {}      # compatibilité des anciens mappings par pincement
 _DERNIER = 0.0         # anti-rebond côté Jarvis (en plus du cooldown du tracker)
 _GESTES_CONTINUS = {
@@ -68,7 +68,7 @@ _ACTIONS_SURES = {"luminosite", "play_pause", "couper_tts", "obs_scene", "swipe"
 
 
 def definir_hooks(couper_tts=None, feedback=None):
-    """jarvis14 enregistre ses callbacks au démarrage (couper la parole, feedback)."""
+    """jarvis enregistre ses callbacks au démarrage (couper la parole, feedback)."""
     global _COUPER_TTS, _FEEDBACK
     _COUPER_TTS = couper_tts
     _FEEDBACK = feedback

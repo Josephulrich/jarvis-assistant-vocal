@@ -41,6 +41,18 @@ class MediaRoutingTests(unittest.TestCase):
             }),
         )
 
+    def test_phrase_avec_spotify_ne_part_pas_vers_mpvnet(self):
+        self.assertEqual(
+            media.router_commande_media("Joue-moi Just the Two of Us sur Spotify"),
+            ("lire_spotify", {
+                "recherche": "just the two of us", "type_media": "titre",
+            }),
+        )
+        self.assertEqual(
+            media.router_commande_media("Joue-moi Just the Two of Us"),
+            ("lire_musique", {"recherche": "just the two of us"}),
+        )
+
     def test_commandes_transport_du_satellite_ciblent_spotify_connect(self):
         self.assertEqual(
             media.router_commande_media("musique suivante", piece="cuisine"),
@@ -103,14 +115,22 @@ class MediaRoutingTests(unittest.TestCase):
                 "est-ce que tu pourrais relancer Spotify",
                 "vas-y remets la musique", "rallume la musique",
                 "réactive Spotify", "fais reprendre la musique",
-                "reprends ce que j'écoutais", "lance la musique maintenant",
-                "mets-moi la musique Jarvis",
+                "reprends ce que j'écoutais",
                 "je veux que tu relances la musique"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(
                     media.router_commande_media(phrase, piece="cuisine"),
                     ("controler_spotify", {
                         "action": "reprendre", "piece": "cuisine"}),
+                )
+
+    def test_demande_generique_lance_une_playlist_favorite(self):
+        for phrase in ("lance la musique maintenant", "mets-moi la musique Jarvis",
+                           "mets de la musique", "joue un son"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(
+                        media.router_commande_media(phrase, piece="cuisine"),
+                        ("lire_spotify", {"recherche": "", "piece": "cuisine"}),
                 )
 
     def test_negation_ne_declenche_pas_une_commande_media(self):
@@ -334,6 +354,22 @@ class MediaRoutingTests(unittest.TestCase):
         ouvrir.assert_called_once_with(
             url="https://www.netflix.com/search?q=Arcane")
         self.assertIn("Netflix uniquement", interagir.call_args.args[0])
+
+    def test_comprehension_naturelle_demandes_ecoute(self):
+        cas = [
+            ("je veux écouter des opening de city hunter", ("lire_musique", {"recherche": "opening de city hunter"})),
+            ("j'aimerais écouter du daft punk", ("lire_musique", {"recherche": "daft punk"})),
+            ("tu pourrais me mettre l'opening 1 de naruto", ("lire_musique", {"recherche": "opening 1 de naruto"})),
+            ("peux-tu me mettre un peu de jazz", ("lire_musique", {"recherche": "jazz"})),
+            ("on pourrait s'écouter du coldplay", ("lire_musique", {"recherche": "coldplay"})),
+            ("fais-moi écouter les beatles", ("lire_musique", {"recherche": "beatles"})),
+            ("je veux des opening de city hunter", ("lire_musique", {"recherche": "opening de city hunter"})),
+            ("mets-moi des opening de snk", ("lire_musique", {"recherche": "opening de snk"})),
+            ("fais-moi écouter la playlist rock sur spotify", ("lire_spotify", {"recherche": "rock", "type_media": "playlist"})),
+        ]
+        for phrase, attendu in cas:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(media.router_commande_media(phrase), attendu)
 
 
 if __name__ == "__main__":

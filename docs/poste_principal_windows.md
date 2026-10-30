@@ -5,7 +5,7 @@ Cette installation sépare Jarvis en deux machines :
 - **ancien PC** : serveur 24 h/24, sans écran, clavier ni souris ; il héberge
   Jarvis, Hermes, les modèles, les clés et les confirmations ;
 - **nouveau PC** : corps principal ; il porte l'écran, la webcam, le micro, les
-  enceintes/Bluetooth, Chrome, Spotify, OBS, les gestes et les actions Astra.
+  enceintes/Bluetooth, Brave, Spotify, OBS, les gestes et les actions Astra.
 
 L'écran actuellement branché à l'ancien PC doit être déplacé physiquement vers
 le nouveau PC. Dans Windows, choisir **Étendre ces affichages** : le moniteur
@@ -65,7 +65,7 @@ Pour le navigateur pilotable, lancer une fois :
 .\desktop_agent\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Chrome installé normalement suffit pour ouvrir des pages. Le navigateur
+Brave installé normalement suffit pour ouvrir des pages. Le navigateur
 Playwright/CDP est requis seulement pour lire et manipuler les onglets.
 
 ## 3. Audio et Bluetooth

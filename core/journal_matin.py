@@ -116,6 +116,9 @@ def collecter_sections() -> list[tuple[str, str]]:
         pass
 
     try:
+        from core.modules import actif
+        if not actif("loopstr"):
+            raise LookupError("module contenu desactive")
         from tools.loopstr import deadlines_brief
         echeances = _appel(deadlines_brief, "")
         if echeances:

@@ -7,7 +7,7 @@ un outil expose dans tools/ suffit a le publier ici.
 
 Tourne independamment de l'assistant vocal (les deux peuvent coexister) :
 
-    uv run python -m jarvis.mcp_server
+    uv run python -m jarvis_mcp.mcp_server
 
 Transport stdio par defaut (standard des clients desktop) ; HTTP/SSE possible via
 config.yaml (mcp.transport: http). Tous les appels externes vont dans logs/mcp.log.

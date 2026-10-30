@@ -17,6 +17,7 @@ Premier lancement (lister tes agendas pour choisir dans config.yaml) :
 """
 import datetime as dt
 import logging
+import re
 from pathlib import Path
 
 from core.config import reglage
@@ -32,6 +33,41 @@ _SERVICE = None
 _JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 
+def router_agenda(phrase, piece=""):
+    """Route les formulations naturelles qui demandent de consulter l'agenda."""
+    normalisee = " ".join(
+        re.sub(r"[^a-z0-9]+", " ", sans_accents(str(phrase or "").lower())).split()
+    )
+    mots = set(normalisee.split())
+    parle_agenda = bool(mots & {
+        "agenda", "calendrier", "evenement", "evenements",
+        "rendez", "reunion", "reunions", "planning",
+    })
+    if not parle_agenda:
+        return None
+
+    # La création et la suppression doivent passer par l'outil dédié et sa
+    # confirmation, jamais par la route de simple consultation.
+    if mots & {
+        "ajoute", "ajouter", "cree", "creer", "programme", "programmer",
+        "planifie", "planifier", "organise", "organiser", "bloque", "bloquer",
+        "supprime", "supprimer", "annule", "annuler",
+    }:
+        return None
+
+    demande_consultation = bool(mots & {
+        "parle", "parler", "raconte", "raconter", "dis", "dire", "donne", "donner",
+        "fais", "faire", "resume", "resumer", "recap", "bilan", "consulte",
+        "consulter", "regarde", "regarder", "lis", "lire", "montre", "montrer",
+        "affiche", "afficher", "verifie", "verifier", "quoi", "quels", "quelles",
+        "prevu", "prevoit", "ai", "j", "as", "savoir", "programme", "quelque",
+        "chose", "voir", "jeter", "jette", "oeil", "coup",
+    })
+    if not demande_consultation:
+        return None
+    return "get_events", {"periode": str(phrase or "aujourd'hui")}
+
+
 # ------------------------------------------------------------------ connexion
 
 def _chemin(cle, defaut):
@@ -40,7 +76,7 @@ def _chemin(cle, defaut):
     return p if p.is_absolute() else (_RACINE / p)
 
 
-def _service():
+def _service(sans_interaction=False):
     global _SERVICE
     if _SERVICE is not None:
         return _SERVICE
@@ -64,6 +100,9 @@ def _service():
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
+            if sans_interaction:
+                raise RuntimeError(
+                    "L'agenda doit être autorisé avant d'activer sa préparation automatique.")
             if not fichier_ident.exists():
                 raise FileNotFoundError(
                     f"identifiants Google absents ({fichier_ident.name}). Voir docs/agenda.md.")
@@ -179,6 +218,14 @@ def _formuler(evenements, libelle):
 # ---------------------------------------------------------------------- outils
 
 def _msg_config(e):
+    if isinstance(e, FileNotFoundError):
+        return (
+            "Google Agenda n'est pas encore connecté : il manque "
+            "google_credentials.json à la racine du projet. La configuration IMAP "
+            "des mails ne donne pas accès à l'agenda. Suis les étapes OAuth de "
+            "docs/agenda.md, puis lance `uv run python -m tools.agenda` et autorise "
+            "ton compte Google dans la fenêtre du navigateur."
+        )
     return (f"Je n'accede pas a ton agenda Google ({e}). Verifie les identifiants "
             "(docs/agenda.md) puis relance.")
 
@@ -226,13 +273,46 @@ def get_events(periode: str = "aujourd'hui") -> str:
     return _formuler(evenements, libelle)
 
 
+def evenements_entre(debut: dt.datetime, fin: dt.datetime) -> list[dict]:
+    """Événements non interactifs d'une plage, pour les automatismes opt-in."""
+    service = _service(sans_interaction=True)
+    resultat = []
+    for cid, info in _calendriers(service).items():
+        res = service.events().list(
+            calendarId=cid, timeMin=debut.isoformat(), timeMax=fin.isoformat(),
+            singleEvents=True, orderBy="startTime", maxResults=50,
+        ).execute()
+        for evenement in res.get("items", []):
+            commence, toute_journee = _debut_ev(evenement)
+            if commence is None or toute_journee:
+                continue
+            resultat.append({
+                "id": str(evenement.get("id") or ""),
+                "titre": str(evenement.get("summary") or "(sans titre)"),
+                "debut": commence,
+                "lieu": str(evenement.get("location") or ""),
+                "description": str(evenement.get("description") or "")[:4000],
+                "organisateur": str(
+                    (evenement.get("organizer") or {}).get("email") or "").strip(),
+                "participants": [
+                    str(personne.get("email") or "").strip()
+                    for personne in evenement.get("attendees", [])
+                    if personne.get("email")
+                ],
+                "calendrier": info["nom"],
+            })
+    return sorted(resultat, key=lambda evenement: evenement["debut"])
+
+
 # ---- creation
 
 def _combiner(date_txt, heure_txt):
     """(date, heure) souples -> datetime local. date en ISO de preference."""
     maintenant = dt.datetime.now().astimezone()
     d = None
-    date_txt = (date_txt or "").strip()
+    if not isinstance(date_txt, str) or not date_txt.strip():
+        raise ValueError("Indique une date précise pour l'événement.")
+    date_txt = date_txt.strip()
     try:
         d = dt.date.fromisoformat(date_txt[:10])
     except ValueError:
@@ -251,33 +331,56 @@ def _combiner(date_txt, heure_txt):
                     d = base + dt.timedelta(days=delta)
                     break
     if d is None:
-        d = maintenant.date()
-    # heure
-    h, m = 9, 0
-    ht = sans_accents((heure_txt or "").lower().replace("h", ":"))
-    ht = ht.strip(": ")
-    if ht:
-        parts = ht.split(":")
-        try:
-            h = int(parts[0])
-            m = int(parts[1]) if len(parts) > 1 and parts[1] else 0
-        except ValueError:
-            pass
+        raise ValueError(
+            "Date non reconnue. Indique une date comme « demain » ou « 2026-10-28 »."
+        )
+    if not isinstance(heure_txt, str) or not heure_txt.strip():
+        raise ValueError("Indique l'heure de l'événement, par exemple « 15h30 ».")
+    ht = sans_accents(heure_txt.lower().replace("h", ":")).strip()
+    if ht.endswith(":"):
+        ht = ht[:-1]
+    parts = ht.split(":")
+    if len(parts) > 2:
+        raise ValueError("Heure non reconnue. Utilise le format « 15h30 » ou « 15:30 ».")
+    try:
+        h = int(parts[0])
+        m = int(parts[1]) if len(parts) == 2 else 0
+    except ValueError as erreur:
+        raise ValueError(
+            "Heure non reconnue. Utilise le format « 15h30 » ou « 15:30 »."
+        ) from erreur
+    if not 0 <= h <= 23 or not 0 <= m <= 59:
+        raise ValueError("L'heure doit être comprise entre 00:00 et 23:59.")
     return dt.datetime(d.year, d.month, d.day, h, m).astimezone()
 
 
+def _valider_duree(duree_minutes):
+    if (not isinstance(duree_minutes, int) or isinstance(duree_minutes, bool)
+            or not 1 <= duree_minutes <= 1440):
+        raise ValueError("La durée doit être comprise entre 1 et 1440 minutes.")
+    return duree_minutes
+
+
 def _annonce_creation(args):
+    titre = args.get("titre", "")
+    if not isinstance(titre, str) or not titre.strip():
+        raise ValueError("Indique un titre pour l'événement.")
     debut = _combiner(args.get("date", ""), args.get("heure", ""))
-    duree = args.get("duree_minutes", 60)
-    return (f"Je vais ajouter : {args.get('titre','')} le {_jour_fr(debut)} a "
+    duree = _valider_duree(args.get("duree_minutes", 60))
+    return (f"Je vais ajouter : {titre.strip()} le {_jour_fr(debut)} a "
             f"{_heure_fr(debut)} pour {duree} minutes.")
 
 
 @outil(
     nom="create_event",
-    description="Ajoute un evenement dans l'agenda PRINCIPAL. Pour 'ajoute rdv coiffeur "
-                "jeudi 15h', 'note reunion demain 10h'. Donne la date en AAAA-MM-JJ "
-                "(convertis les dates relatives avec la date du jour) et l'heure en HH:MM.",
+    description="Crée un événement dans l'agenda Google principal. Utilise cet outil "
+                "quand l'utilisateur veut programmer, planifier, organiser ou bloquer "
+                "un rendez-vous, une réunion ou un événement, même s'il ne dit pas "
+                "« ajoute à mon agenda ». Comprends les formulations naturelles et "
+                "extrais le titre, la date, l'heure et la durée. Convertis une date "
+                "relative avec la date actuelle. Si le titre, la date ou l'heure manque "
+                "ou est ambigu, demande une précision au lieu d'inventer une valeur. "
+                "Date AAAA-MM-JJ, heure HH:MM.",
     parametres={
         "type": "object",
         "properties": {
@@ -292,12 +395,19 @@ def _annonce_creation(args):
     annonce=_annonce_creation,
 )
 def create_event(titre: str, date: str, heure: str, duree_minutes: int = 60) -> str:
+    titre = titre.strip() if isinstance(titre, str) else ""
+    if not titre:
+        return "Indique un titre pour l'événement."
+    try:
+        debut = _combiner(date, heure)
+        duree_minutes = _valider_duree(duree_minutes)
+    except ValueError as erreur:
+        return str(erreur)
     try:
         service = _service()
     except Exception as e:
         return _msg_config(e)
-    debut = _combiner(date, heure)
-    fin = debut + dt.timedelta(minutes=duree_minutes or 60)
+    fin = debut + dt.timedelta(minutes=duree_minutes)
     cal = reglage("agenda.calendrier_principal", "primary")
     try:
         service.events().insert(calendarId=cal, body={

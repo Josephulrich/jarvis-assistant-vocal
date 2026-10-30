@@ -31,7 +31,7 @@ Le projet privilégie :
 
 ## Carte du dépôt
 
-- `jarvis14.py` : point d'entrée principal de l'assistant vocal.
+- `jarvis.py` : point d'entrée principal de l'assistant vocal.
 - `core/` : orchestration, configuration, voix, LLM, routage, sécurité, serveur,
   HUD, Hermes, satellites et services transverses.
 - `tools/` : capacités appelables par le LLM, généralement une par fichier.
@@ -123,7 +123,7 @@ Installation et lancement :
 ```powershell
 uv sync
 uv run playwright install chromium
-uv run python jarvis14.py
+uv run python jarvis.py
 ```
 
 Tests :
@@ -158,7 +158,7 @@ Quand plusieurs agents (équipe ou sous-agents) travaillent en parallèle :
 - Un agent = un périmètre de fichiers. Deux agents ne modifient jamais le même
   fichier.
 - Fichiers partagés, modifiés par un seul agent à la fois (le chef par défaut) :
-  `jarvis14.py`, `hud.py`, `hud.html`, `core/registre.py`, `core/routage.py`,
+  `jarvis.py`, `hud.py`, `hud.html`, `core/registre.py`, `core/routage.py`,
   `core/routage_intentions.py`, `config.example.yaml`, `README.md`,
   `README.en.md`, `CHANGELOG.md`, `pyproject.toml`, `requirements.txt`,
   `uv.lock`.

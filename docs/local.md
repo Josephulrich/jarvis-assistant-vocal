@@ -68,7 +68,7 @@ plutôt que de planter.
 | Météo / web | météo, recherche web | ✅ | ✅ si en ligne\* |
 | Productivité internet | Gmail, Google Agenda, deadlines, brief | ✅ | ☁️ cloud recommandé |
 | Communication | Discord, Instagram, appels Twilio | ✅ | ☁️ cloud recommandé |
-| Ouvrir un site / chercher dans Chrome | `browser_open` | ✅ | ✅ |
+| Ouvrir un site / chercher dans Brave | `browser_open` | ✅ | ✅ |
 | Vision / agentique | réservation web, lecture/action sur page, capture écran | ✅ | ❌ (vision requise) |
 | Serveur MCP | domotique/PC exposés | ✅ | ✅ |
 
