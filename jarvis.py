@@ -804,6 +804,23 @@ def _prechauffer(fournisseur):
         LOG.warning("prechauffage de la voix impossible : %s", e)
 
 
+def _cerveau_de_relance(fournisseur):
+    """Le grand modele local (agent.modele, gpt-oss) pour une relance, s'il est installe ;
+    sinon le meme fournisseur. Tout reste sur le PC."""
+    try:
+        from core import agent_ingenieur
+        from core.llm import OllamaProvider
+        if (not config.reglage("assistant.relance_grand_modele", False)
+                or fournisseur.nom != "Ollama" or not agent_ingenieur.modele_local_installe()):
+            return fournisseur
+        grand = OllamaProvider()
+        grand.modele, grand.secours = agent_ingenieur.modele(), None
+        return grand
+    except Exception:
+        LOG.exception("cerveau de relance")
+        return fournisseur
+
+
 def repondre(historique, silencieux=False):
     """Interroge le LLM actif et boucle sur les appels d'outils jusqu'a la reponse.
 
@@ -836,8 +853,14 @@ def repondre(historique, silencieux=False):
     modules_outils = set() if document_joint else modules_pour_phrase(question)
     from core import tache
     systeme = _systeme_du_jour() + tache.contexte()    # « recommence », « modifie-le »...
-    if tache.derniere() and tache.est_reprise(question):
-        modules_outils = None                    # suite d'une tache : tous ses outils restent
+    en_cours = tache.derniere()
+    if en_cours and (tache.est_reprise(question) or tache.est_suite(question)
+                     or (modules_outils == set() and len(question.split()) <= 8)):
+        # Suite d'une tache : les outils de son domaine (jamais zero outil, jamais les
+        # 98 d'un coup, qui egarent un petit modele).
+        outil_tache = registre.get(en_cours["outil"])
+        modules_outils = set(modules_outils or ()) | {"reponses"} | (
+            {outil_tache.module} if outil_tache else set())
     if silencieux:
         systeme += (
             "\n\nRÈGLES PRIORITAIRES DU CHAT ÉCRIT : réponds dans la langue utilisée "
@@ -881,6 +904,7 @@ def repondre(historique, silencieux=False):
     appels_outils = 0
     dernier_resultat = ""
     relance_vide = False
+    relance_action = False
     _CONTENU_EXTERNE_TOUR[0] = False
 
     def arreter_tour(texte):
@@ -905,8 +929,9 @@ def repondre(historique, silencieux=False):
             return arreter_tour("J'arrête cette demande : elle prend trop de temps.")
         # Parole en flux : Jarvis parle des la premiere phrase du modele.
         flux = None
-        if (not silencieux and not _parole_coupee()
+        if (not silencieux and not _parole_coupee() and not relance_action
                 and config.reglage("assistant.parole_en_flux", True)):
+            # (pas de flux pour une relance : le debut deja dit ne serait pas repete)
             flux = _parole_en_flux(
                 appels_outils, lambda: fil_accuse.join() if fil_accuse else None)
         try:
@@ -1014,6 +1039,25 @@ def repondre(historique, silencieux=False):
                 flux.terminer()
             systeme += ("\n\nTa reponse precedente etait vide. Reponds maintenant a la "
                         "derniere question de l'utilisateur, en une ou deux phrases.")
+            continue
+        if (appels_outils == 0 and not relance_action and honnetete.affirme_une_action(texte)
+                and not _INTERRUPTION.is_set()):
+            # Le modele annonce une action sans l'avoir faite : on ne dit jamais « je n'ai
+            # pas d'outil ». On relance une fois, outil exige, avec les outils du domaine de
+            # la demande (98 outils d'un coup egarent un petit modele) ; le grand modele
+            # local seulement si la config le demande (il est trop lent pour la voix).
+            relance_action = True
+            LOG.warning("action annoncee sans outil : relance (%s)", texte[:120])
+            if flux is not None:
+                flux.terminer(prononcer_reste=False)
+            fournisseur = _cerveau_de_relance(fournisseur)
+            from core.routage_intentions import epurer_phrase_naturelle
+            modules_outils = (modules_pour_phrase(epurer_phrase_naturelle(question))
+                              or modules_outils)
+            systeme += ("\n\nATTENTION : ta reponse precedente annoncait une action sans appeler "
+                        "d'outil, c'est interdit. Appelle MAINTENANT l'outil qui realise la "
+                        "derniere demande de l'utilisateur (lire_musique pour ecouter un titre ou "
+                        "un opening, etc.), sans rien annoncer avant.")
             continue
         # Jamais d'action annoncee sans outil execute ; reponse vide -> resultat reel.
         if not texte and dernier_resultat:

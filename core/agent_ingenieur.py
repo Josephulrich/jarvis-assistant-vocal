@@ -2,7 +2,7 @@
 etapes jusqu'au resultat.
 
 Le modele conversationnel local (4B) est trop petit pour concevoir un schema ou une piece.
-Ici, un grand modele (gpt-oss 120B via Ollama Cloud, gratuit, meme canal Ollama que le
+Ici, un grand modele (gpt-oss 20B en local par defaut, via le meme Ollama que le
 reste de Jarvis) recoit l'objectif, la methode du metier et les outils d'un serveur MCP
 (KiCad, FreeCAD...). Il enchaine les appels, lit les resultats et les erreurs, corrige, et
 s'arrete quand le livrable existe. Il ne s'arrete jamais sur « echec » : la consigne lui
@@ -16,7 +16,9 @@ from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 
 LOG = logging.getLogger("jarvis.agent")
 
-MODELE_DEFAUT = "gpt-oss:120b-cloud"
+# Local par defaut : tout reste sur le PC. « gpt-oss:120b-cloud » (Ollama Cloud) reste
+# possible par la config agent.modele, en exception assumee.
+MODELE_DEFAUT = "gpt-oss:20b"
 
 _REGLES = (
     "Tu es l'agent ingenieur de Jarvis. Tu travailles avec de VRAIS logiciels via les outils "
@@ -36,11 +38,25 @@ def modele():
     return str(reglage("agent.modele", MODELE_DEFAUT) or MODELE_DEFAUT)
 
 
+def modele_local_installe():
+    """Le grand modele est un modele local present dans Ollama (pas un modele cloud)."""
+    import requests
+    nom = modele()
+    if nom.endswith("-cloud"):
+        return False
+    try:
+        r = requests.get(f"{adresse_locale(reglage('ollama.hote', OLLAMA_DEFAUT))}/api/tags", timeout=5)
+        noms = {m.get("name") for m in r.json().get("models", [])}
+        return nom in noms or f"{nom}:latest" in noms
+    except Exception:
+        return False
+
+
 def disponible():
     """Le grand modele repond (compte Ollama connecte, quota non epuise)."""
     import requests
     try:
-        r = requests.post(f"{adresse_locale(reglage('ollama.hote', OLLAMA_DEFAUT))}/api/chat", timeout=30, json={
+        r = requests.post(f"{adresse_locale(reglage('ollama.hote', OLLAMA_DEFAUT))}/api/chat", timeout=180, json={
             "model": modele(), "messages": [{"role": "user", "content": "OK ?"}],
             "stream": False, "options": {"num_predict": 1}})
         return r.status_code == 200 and not r.json().get("error")
@@ -51,10 +67,12 @@ def disponible():
 def _chat(messages, outils):
     import requests
     hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
-    r = requests.post(f"{hote}/api/chat", timeout=int(reglage("agent.delai_appel", 240)), json={
+    r = requests.post(f"{hote}/api/chat", timeout=int(reglage("agent.delai_appel", 600)), json={
         "model": modele(), "messages": messages, "tools": outils, "stream": False,
-        "think": str(reglage("agent.raisonnement", "medium")),
-        "options": {"temperature": 0.2}})
+        "think": str(reglage("agent.raisonnement", "low")),
+        "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
+        # 4 096 jetons par defaut : trop court pour les outils + la methode + les resultats
+        "options": {"temperature": 0.2, "num_ctx": int(reglage("agent.contexte", 16384))}})
     donnees = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code != 200 or donnees.get("error"):
         raise RuntimeError(donnees.get("error") or f"HTTP {r.status_code}")

@@ -477,30 +477,30 @@ def resume_composants(composants):
 # ------------------------------------------------------------------ KiCad (voie principale)
 #
 # Le schema est concu dans KiCad, le logiciel d'electronique de reference, par l'agent
-# ingenieur (grand modele + serveur MCP KiCad) : vrais symboles de la bibliotheque KiCad,
-# placement et routage automatiques, verification electrique (ERC) par KiCad lui-meme,
-# fichier .kicad_sch ouvrable et transformable en PCB. L'ancienne voie (le modele ecrit
-# un dessin) ne sert plus que de secours si KiCad ou le grand modele manquent.
+# ingenieur (gpt-oss local) avec le pont KiCad de Jarvis (core/kicad.py) : vrais symboles
+# des bibliotheques installees, verification electrique (ERC) et export par KiCad lui-meme,
+# fichier .kicad_sch ouvrable et transformable en PCB. Tout reste sur le PC. L'ancienne
+# voie (le modele ecrit un dessin) ne sert plus que de secours si KiCad manque.
 
-METHODE_KICAD = """Tu concois un schema electronique dans KiCad avec les outils fournis.
-1. Appelle design_guide une fois pour connaitre le format exact d'une conception, et
-   list_templates : si un modele correspond (ex. 555 astable), pars de lui (apply_template).
-2. Pour chaque circuit integre ou composant non trivial (NE555, LM317, AOP, MCU...), trouve
-   son symbole (find_part, check_component_existence) puis lis ses broches avec symbol_pins :
-   n'invente JAMAIS un nom de symbole ni de broche.
-3. Calcule les valeurs avant de dessiner (frequence d'un 555 : f = 1,44 / ((R1 + 2 R2) C) ;
-   courant de LED : R = (Vcc - Vled) / I) et choisis des valeurs normalisees E12/E24.
-4. Appelle compile_schematic avec la conception complete (composants, valeurs, nets,
-   alimentations et masse).
-5. Appelle validate_design : corrige chaque erreur ERC reelle et recompile.
-6. Appelle export_schematic_image au format SVG.
-7. Compte rendu : composants et valeurs cles, hypotheses, et les chemins du .kicad_sch et du .svg."""
+METHODE_KICAD = """Tu concois un schema electronique dans KiCad avec trois outils.
+1. Pour chaque circuit integre ou composant non trivial (NE555, LM317, AOP, transistor,
+   MCU...), trouve son symbole avec chercher_symbole puis lis ses broches avec
+   broches_symbole : n'invente JAMAIS un nom de symbole ni de broche. Symboles courants :
+   Device:R, Device:C, Device:C_Polarized, Device:L, Device:LED, Device:D, Device:Q_NPN_BCE,
+   Device:Battery, Switch:SW_Push, Connector:Conn_01x02_Pin.
+2. Calcule les valeurs avant de dessiner (555 astable : f = 1,44 / ((R1 + 2 R2) C) ;
+   resistance de LED : R = (Vcc - Vled) / I) et choisis des valeurs normalisees E12/E24.
+3. Appelle compiler_schema avec la conception COMPLETE : chaque composant (ref, symbole,
+   valeur) et chaque net avec toutes ses broches. Nomme les rails GND, +5V, +9V, +12V...
+4. Si KiCad renvoie des erreurs ERC ou une broche inconnue, corrige la conception et
+   rappelle compiler_schema, jusqu'a « OK ».
+5. Compte rendu : fonction du circuit, composants et valeurs cles, hypotheses."""
 
 
 def _kicad_possible():
     try:
-        from core import agent_ingenieur, mcp_client
-        return mcp_client.configure("kicad") and agent_ingenieur.disponible()
+        from core import agent_ingenieur, kicad
+        return kicad.disponible() and agent_ingenieur.disponible()
     except Exception:
         return False
 
@@ -517,7 +517,7 @@ def _svg_produit(journal):
 
 def _produire_kicad(demande, description):
     """Conception par KiCad. Renvoie la phrase pour Jarvis, ou None pour passer au secours."""
-    from core import agent_ingenieur, mcp_client
+    from core import agent_ingenieur, kicad
     _maj(statut="generation", description=description, message="Conception dans KiCad...",
          debut=time.time(), tentative=0, tentatives=0)
     if _par_hud():
@@ -526,13 +526,13 @@ def _produire_kicad(demande, description):
     def notifier(etape, outil):
         _maj(tentative=etape, message=f"KiCad : {outil.replace('_', ' ')} (etape {etape})")
 
+    atelier = kicad.AtelierKicad()
     try:
-        resultat = agent_ingenieur.resoudre(demande, mcp_client.serveur("kicad"),
-                                            methode=METHODE_KICAD, notifier=notifier)
+        resultat = agent_ingenieur.resoudre(demande, atelier, methode=METHODE_KICAD, notifier=notifier)
     except Exception as e:
         LOG.warning("schema: voie KiCad indisponible (%s)", e)
         return None
-    svg = _svg_produit(resultat["journal"])
+    svg = (atelier.dernier or {}).get("svg") or _svg_produit(resultat["journal"])
     if svg is None:
         LOG.info("schema: KiCad n'a pas produit de SVG (%s), voie de secours", resultat["texte"][:160])
         return None
@@ -541,8 +541,10 @@ def _produire_kicad(demande, description):
     cible = sortie / f"{_nom_fichier(description)}.svg"
     shutil.copyfile(svg, cible)
     _SCRIPT.update(code="", description=description)
+    erreurs = (atelier.dernier or {}).get("erreurs") or []
     _maj(statut="pret", fichier=cible.name, composants={}, t_pret=time.time(),
-         message=f"Concu dans KiCad : {svg.with_suffix('.kicad_sch').name}")
+         message=(f"Concu dans KiCad : {svg.with_suffix('.kicad_sch').name}"
+                  + (f" ({len(erreurs)} point(s) ERC a revoir)" if erreurs else " (ERC : 0 erreur)")))
     LOG.info("schema: KiCad -> %s", cible)
     _afficher(cible)
     compte_rendu = re.sub(r"[*_`#]+", "", resultat["texte"]).strip()

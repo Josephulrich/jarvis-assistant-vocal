@@ -134,3 +134,38 @@ class RepriseTest(unittest.TestCase):
     def test_sans_tache_ni_musique_recommence_va_au_modele(self):
         with mock.patch("core.routage_intentions._lecture_en_cours", return_value=False):
             self.assertIsNone(route("recommence"))
+
+
+class SuiteEtInterjectionTest(unittest.TestCase):
+    """Cas reels du 31/10 : « Meme de Tokyo Gevengers » puis « Non, mets-moi l'opening
+    numero un de Tokyo Avengers » finissaient en « je n'ai pas d'outil pour faire ca »."""
+
+    def setUp(self):
+        from core import tache
+        self.tache = tache
+        tache.oublier()
+        tache.memoriser("lire_musique", {"recherche": "opening 1 de naruto"}, "C'est parti : Naruto.")
+
+    def tearDown(self):
+        self.tache.oublier()
+
+    def test_meme_de_reprend_la_derniere_musique_avec_le_nouvel_objet(self):
+        self.assertEqual(route("Même de Tokyo Gevengers"),
+                         ("outil", "lire_musique", {"recherche": "opening 1 de tokyo gevengers"}))
+        self.assertEqual(route("pareil pour One Piece")[2], {"recherche": "opening 1 de one piece"})
+
+    def test_une_interjection_ne_cache_plus_la_demande(self):
+        self.assertEqual(route("Non, mets-moi l'opening numéro un de Tokyo Avengers")[1], "lire_musique")
+        self.assertEqual(route("Bon, joue du jazz")[1], "lire_musique")
+
+    def test_plus_jamais_la_phrase_d_impasse(self):
+        from core import honnetete
+        self.assertNotIn("pas d'outil", honnetete.AUCUNE_ACTION)
+
+
+class ContexteOllamaTest(unittest.TestCase):
+    def test_fenetre_assez_grande_pour_la_consigne_et_les_outils(self):
+        from core import llm
+        self.assertGreaterEqual(llm.contexte_ollama(), 16384)     # 2 048 tronquait la consigne
+        source = (ROOT / "core" / "llm.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count('"options": {"temperature": 0.3}}'), 0)   # aucun appel sans fenetre

@@ -349,7 +349,7 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
                 # au lieu de ~3 s pour decrire une image.
                 "think": bool(reglage("ollama.think", False)),
                 "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
-                "options": {"temperature": 0.2}
+                "options": {"temperature": 0.2, "num_ctx": contexte_ollama()}
             }
             r = requests.post(f"{hote}/api/chat", json=corps, timeout=60)
             if r.status_code == 200:
@@ -538,6 +538,14 @@ def demander_confirmation_cloud(raison: str = "") -> bool:
 
 # --------------------------------------------------------------- Ollama (local)
 
+def contexte_ollama():
+    """Fenetre de contexte du modele local (jetons). Sans elle, Ollama s'arrete a 2 048 et
+    TRONQUE en silence le debut du prompt : la consigne et les outils (4 000 a 18 000
+    jetons). Meme valeur pour tous les appels du modele principal (une valeur differente
+    forcerait Ollama a recharger le modele)."""
+    return max(4096, min(int(reglage("ollama.contexte", 24576) or 24576), 131072))
+
+
 class OllamaProvider(ProviderLLM):
     nom = "Ollama"
     secours = None                       # modele local de repli quand le cerveau est cloud
@@ -570,7 +578,7 @@ class OllamaProvider(ProviderLLM):
             "model": self.modele, "messages": messages, "stream": False,
             "think": bool(reglage("ollama.think", False)),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_predict": 1}})
+            "options": {"temperature": 0.3, "num_predict": 1, "num_ctx": contexte_ollama()}})
         r.raise_for_status()
         LOG.info("ollama: modele %s prechauffe en %.1fs", self.modele, time.monotonic() - debut)
 
@@ -655,7 +663,7 @@ class OllamaProvider(ProviderLLM):
             "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": False, "think": bool(reglage("ollama.think", False)),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3}}
+            "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
         if not tools:
             corps.pop("tools")
         r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
@@ -680,7 +688,7 @@ class OllamaProvider(ProviderLLM):
             "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": True, "think": bool(reglage("ollama.think", False)),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3}}
+            "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
         if not tools:
             corps.pop("tools")
         texte, appels = [], []

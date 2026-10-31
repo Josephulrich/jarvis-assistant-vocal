@@ -43,6 +43,8 @@ ollama:                        # mode local : modele de langage local (http://lo
                                # « ollama signin » une fois) ; la conversation quitte alors le PC.
                                # Repli automatique sur « modele » si le cloud ne repond pas.
   modele_cloud: "gpt-oss:120b-cloud"
+  contexte: 24576              # fenetre du modele (jetons). Indispensable : sans elle Ollama coupe a
+                               # 2 048 et TRONQUE en silence la consigne et les outils (4 000 a 18 000).
                                # Ollama recent requis (le tool-calling qwen3.5 buggait sur d'anciennes versions).
   think: false                 # false = pas de "raisonnement" natif : indispensable pour la latence et les
                                # appels d'outils (sinon tres lent / rendus en texte). Laisse false.
@@ -636,9 +638,10 @@ lecteur:                       # musique YouTube en arriere-plan : yt-dlp + mpv.
   pas_volume: 10               # « monte / baisse le son » quand le lecteur joue : pas en %
 
 agent:                         # agent ingenieur (core/agent_ingenieur.py) : grand modele + logiciels reels
-  modele: "gpt-oss:120b-cloud" # modele Ollama Cloud gratuit (lancer une fois : ollama signin)
+  modele: "gpt-oss:20b"        # local (tout reste sur le PC) ; "gpt-oss:120b-cloud" = exception cloud
   etapes_max: 30               # appels d'outils maximum pour une conception
-  raisonnement: "medium"       # low | medium | high
+  raisonnement: "low"          # low | medium | high (plus haut = plus lent)
+  contexte: 16384              # fenetre du modele : outils + methode + resultats
 
 mcp_clients:                   # logiciels pilotes par l'agent (serveurs MCP locaux, stdio)
   kicad:                       # schemas : KiCad 10 + MCP-KiCad (PolyForm Noncommercial)

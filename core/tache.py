@@ -28,6 +28,8 @@ FAMILLES = {
     "recherche": ({"chercher_web", "chercher_fichier", "consulter_documentation"},
                   ("recherche", "cherche")),
     "script": ({"executer_script_python", "lancer_atelier"}, ("script", "simulation", "code")),
+    "musique": ({"lire_musique", "lire_spotify", "lire_playlist_locale"},
+                ("musique", "son", "opening", "ending", "chanson", "morceau", "titre", "generique")),
 }
 _OUTIL_FAMILLE = {nom: f for f, (noms, _mots) in FAMILLES.items() for nom in noms}
 
@@ -102,6 +104,35 @@ def reprise(phrase):
     if reste:
         return None                      # « refais-le en 12 V » : au modele d'adapter
     return tache["outil"], tache["arguments"]
+
+
+_SUITES = re.compile(
+    r"^(?:et )?(?:la )?(?:meme|meme chose|pareil|idem|la meme|le meme)(?: chose)?"
+    r"(?: (?:de|d|du|des|pour|avec|mais avec|mais pour|en))? (.+)$"
+    r"|^et (?:de|d|du|des|pour|avec) (.+)$|^maintenant (?:de|d|du|des|celui de|celle de) (.+)$")
+
+
+def est_suite(phrase):
+    """« meme de Tokyo Revengers », « pareil pour Naruto », « et de One Piece »."""
+    return bool(_SUITES.match(_normaliser(phrase)))
+
+
+def suite(phrase):
+    """(outil, arguments) : la derniere tache refaite avec un nouvel objet, si elle s'y
+    prete (une recherche musicale « opening 1 de Naruto » -> « opening 1 de Tokyo
+    Revengers »). Les autres suites reviennent au modele, qui a la tache en contexte."""
+    m = _SUITES.match(_normaliser(phrase))
+    tache = derniere()
+    if not m or tache is None or tache["famille"] != "musique":
+        return None
+    objet = next(g for g in m.groups() if g)
+    if len(objet.split()) > 8:
+        return None
+    arguments = dict(tache["arguments"])
+    ancienne = str(arguments.get("recherche") or "")
+    tete = re.match(r"^(.*\b(?:de|d|du|des)) ", ancienne)
+    arguments["recherche"] = f"{tete.group(1)} {objet}" if tete else objet
+    return tache["outil"], arguments
 
 
 def contexte():

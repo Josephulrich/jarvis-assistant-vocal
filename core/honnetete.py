@@ -13,8 +13,8 @@ from core.util import sans_accents
 
 LOG = logging.getLogger("jarvis.honnetete")
 
-AUCUNE_ACTION = ("Je n'ai rien lancé, je n'ai pas d'outil pour faire ça. "
-                 "Tu peux me redire ce que tu veux ?")
+AUCUNE_ACTION = ("Je ne l'ai pas encore fait : rien n'est lancé. Redis-le-moi en une phrase "
+                 "et je m'en occupe tout de suite.")
 SANS_REPONSE = "Je n'ai pas réussi à traiter cette demande."
 
 _VERBES_PRESENT = (

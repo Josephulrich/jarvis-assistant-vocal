@@ -28,6 +28,10 @@ class Decision:
 
 
 _PREFIXES_CONVERSATIONNELS = (
+    # interjections : « Non, mets-moi… », « Bon, lance… » ne cachent plus la demande
+    "non non ", "non ", "oui ", "si ", "ok ", "okay ", "bon ", "alors ", "euh ", "heu ", "ah ",
+    "bah ", "ben ", "en fait ", "plutot ", "attends ", "pardon ", "dis moi ", "dis ", "jarvis ",
+    "hey jarvis ", "allez ", "vas y ",
     "est ce que tu pourrais me ", "est ce que tu pourrais nous ", "est ce que tu pourrais ",
     "est ce que tu peux me ", "est ce que tu peux nous ", "est ce que tu peux ",
     "est ce qu on pourrait ", "est ce qu on peut ",
@@ -153,7 +157,7 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
     # la tache en contexte), aucune regle a mots-cles ne s'en saisit.
     try:
         from core import tache
-        refaire = tache.reprise(phrase)
+        refaire = tache.reprise(phrase) or tache.suite(phrase)
         if refaire:
             return Decision("outil", refaire[0], refaire[1])
         if tache.est_reprise(phrase) and (tache.derniere() or not _lecture_en_cours()):
