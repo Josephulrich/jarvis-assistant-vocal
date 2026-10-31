@@ -482,19 +482,30 @@ def resume_composants(composants):
 # fichier .kicad_sch ouvrable et transformable en PCB. Tout reste sur le PC. L'ancienne
 # voie (le modele ecrit un dessin) ne sert plus que de secours si KiCad manque.
 
-METHODE_KICAD = """Tu concois un schema electronique dans KiCad avec trois outils.
+METHODE_KICAD = """Tu concois un schema electronique dans KiCad.
+0. Si la demande correspond a un montage de la bibliotheque (NE555 astable ou monostable,
+   LED, pont diviseur, regulateur, transistor en interrupteur), appelle appliquer_montage
+   avec ses parametres : c'est rapide, juste et verifie. Puis fais le compte rendu (etape 5).
+   Sinon, conception libre :
 1. Pour chaque circuit integre ou composant non trivial (NE555, LM317, AOP, transistor,
    MCU...), trouve son symbole avec chercher_symbole puis lis ses broches avec
    broches_symbole : n'invente JAMAIS un nom de symbole ni de broche. Symboles courants :
    Device:R, Device:C, Device:C_Polarized, Device:L, Device:LED, Device:D, Device:Q_NPN_BCE,
    Device:Battery, Switch:SW_Push, Connector:Conn_01x02_Pin.
-2. Calcule les valeurs avant de dessiner (555 astable : f = 1,44 / ((R1 + 2 R2) C) ;
-   resistance de LED : R = (Vcc - Vled) / I) et choisis des valeurs normalisees E12/E24.
-3. Appelle compiler_schema avec la conception COMPLETE : chaque composant (ref, symbole,
-   valeur) et chaque net avec toutes ses broches. Nomme les rails GND, +5V, +9V, +12V...
-4. Si KiCad renvoie des erreurs ERC ou une broche inconnue, corrige la conception et
-   rappelle compiler_schema, jusqu'a « OK ».
-5. Compte rendu : fonction du circuit, composants et valeurs cles, hypotheses."""
+2. Calcule chaque valeur avec l'outil calculer, jamais de tete (555 astable :
+   f = 1,44 / ((R1 + 2 R2) C) ; resistance de LED : R = (Vcc - Vled) / I). Choisis des
+   valeurs normalisees E12/E24, puis VERIFIE avec calculer que la grandeur obtenue (frequence,
+   courant, tension) est proche de la cible ; sinon change les valeurs.
+3. Ecris la conception COMPLETE comme un vrai montage qui fonctionne : chaque broche de
+   chaque composant dans un net (une broche volontairement libre va dans non_connectees),
+   chaque net relie au moins deux broches, rails nommes GND, +5V, +9V, +12V... Exemple de
+   reference, 555 astable : VCC et RST au +V ; R1 entre +V et DISCH ; R2 entre DISCH et
+   THRES ; THRES et TRIG relies a C1, dont l'autre borne est a GND ; CONT a GND par 10 nF ;
+   OUT vers la charge (resistance puis LED vers GND) ; GND du 555 a GND.
+4. Appelle compiler_schema. Si la revue de conception ou l'ERC signalent des problemes,
+   corrige-les TOUS et rappelle compiler_schema, jusqu'a « OK ».
+5. Compte rendu : fonction du circuit, valeurs cles avec la grandeur obtenue (ex. 1,02 Hz),
+   hypotheses."""
 
 
 def _kicad_possible():
@@ -547,8 +558,11 @@ def _produire_kicad(demande, description):
                   + (f" ({len(erreurs)} point(s) ERC a revoir)" if erreurs else " (ERC : 0 erreur)")))
     LOG.info("schema: KiCad -> %s", cible)
     _afficher(cible)
-    compte_rendu = re.sub(r"[*_`#]+", "", resultat["texte"]).strip()
-    return ("Schema concu dans KiCad, verifie et affiche. " + compte_rendu)[:900]
+    # Compte rendu construit sur les faits (valeurs et calculs reels du schema produit) :
+    # le texte libre du modele peut reciter de fausses valeurs.
+    compte_rendu = kicad.resume_vocal(atelier.dernier) or re.sub(r"[*_`#]+", "", resultat["texte"]).strip()
+    verdict = "verifie par KiCad sans erreur" if not erreurs else f"avec {len(erreurs)} point(s) a revoir"
+    return (f"Schema concu dans KiCad, {verdict}, et affiche. " + compte_rendu)[:900]
 
 
 def _produire(demande, description, modification=False):

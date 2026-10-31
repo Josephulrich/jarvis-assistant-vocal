@@ -643,6 +643,9 @@ agent:                         # agent ingenieur (core/agent_ingenieur.py) : gra
   raisonnement: "low"          # low | medium | high (plus haut = plus lent)
   contexte: 16384              # fenetre du modele : outils + methode + resultats
 
+kicad:                         # schemas electroniques par KiCad (core/kicad.py), 100 % local
+  dossier: ""                  # dossier d'installation (vide = detection : D:\KiCad, Program Files...)
+
 mcp_clients:                   # logiciels pilotes par l'agent (serveurs MCP locaux, stdio)
   kicad:                       # schemas : KiCad 10 + MCP-KiCad (PolyForm Noncommercial)
     commande: "outils_externes/mcp-kicad/mcp-kicad.exe"

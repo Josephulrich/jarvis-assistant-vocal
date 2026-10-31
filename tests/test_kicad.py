@@ -45,6 +45,26 @@ class PontKicadTest(unittest.TestCase):
             self.assertTrue(Path(svg).stat().st_size > 1000)
             self.assertIn("viewBox", Path(svg).read_text(encoding="utf-8")[:2000])
 
+    def test_revue_refuse_broche_oubliee_net_isole_et_court_circuit(self):
+        conception = {"composants": [{"ref": "U1", "symbole": "Timer:NE555P"},
+                                     {"ref": "R1", "symbole": "Device:R"}, {"ref": "R2", "symbole": "Device:R"}],
+                      "connexions": {"+9V": ["U1.VCC", "R1.1", "R1.2"], "GND": ["U1.GND"], "X": ["R2.1"]}}
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(kicad.ErreurKicad) as e:
+            kicad.compiler(conception, d)
+        message = str(e.exception)
+        self.assertIn("U1.TRIG", message)                       # broche oubliee
+        self.assertIn("court-circuite", message)                # R1 sur un seul net
+        self.assertIn("n'a qu'une broche", message)             # GND et X
+        conception["non_connectees"] = ["U1.TRIG"]               # declaree : plus signalee
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(kicad.ErreurKicad) as e:
+            kicad.compiler(conception, d)
+        self.assertNotIn("U1.TRIG", str(e.exception))
+
+    def test_atelier_calcule_exactement(self):
+        atelier = kicad.AtelierKicad(tempfile.gettempdir())
+        self.assertIn("Hz", atelier.appeler("calculer", {"expression": "1.44 / ((1 kohm + 2 * 68 kohm) * 10 uF)",
+                                                         "unite": "Hz"}))
+
     def test_atelier_rend_les_erreurs_au_modele(self):
         with tempfile.TemporaryDirectory() as d:
             atelier = kicad.AtelierKicad(d)

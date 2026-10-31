@@ -250,6 +250,39 @@ def _resoudre_broche(ref_broche, composants):
     return trouvees
 
 
+def revue_de_conception(composants, connexions, net_de, non_connectees):
+    """Ce que l'ERC ne voit pas quand une broche oubliee est marquee « non connectee » :
+    broches oubliees, nets a une seule broche, composant court-circuite sur lui-meme.
+    Leve ErreurKicad avec la liste complete, pour que le modele corrige tout d'un coup."""
+    declarees = set()
+    for rb in non_connectees:
+        for p in _resoudre_broche(str(rb), composants):
+            declarees.add((str(rb).split(".")[0], p["numero"], p["unite"]))
+    problemes = []
+    oubliees = []
+    for ref, comp in composants.items():
+        vues = set()
+        for p in comp["broches"]:
+            cle = (ref, p["numero"], p["unite"])
+            if (p["numero"], p["unite"]) in vues or cle in net_de or cle in declarees:
+                continue
+            vues.add((p["numero"], p["unite"]))
+            if p["type"] != "no_connect":
+                oubliees.append(f"{ref}.{p['nom'] if p['nom'] not in ('~', '') else p['numero']}")
+        nets = {net_de.get((ref, p["numero"], p["unite"])) for p in comp["broches"]}
+        if len({p["numero"] for p in comp["broches"]}) == 2 and len(nets) == 1 and None not in nets:
+            problemes.append(f"{ref} a ses deux broches sur le meme net ({nets.pop()}) : il est court-circuite")
+    if oubliees:
+        problemes.append("broches reliees a rien : " + ", ".join(oubliees)
+                         + " (relie-les, ou liste-les dans non_connectees si c'est voulu)")
+    for net, refs in connexions.items():
+        # un rail d'alimentation est relie par son symbole : une seule broche suffit
+        if len(refs or []) < 2 and not _est_alimentation(str(net)):
+            problemes.append(f"le net {net} n'a qu'une broche ({', '.join(map(str, refs or []))}) : il ne relie rien")
+    if problemes:
+        raise ErreurKicad("Revue de conception : " + " ; ".join(problemes) + ".")
+
+
 def _place(ix, iy, largeur, hauteur):
     return round(ix / GRILLE) * GRILLE, round(iy / GRILLE) * GRILLE
 
@@ -271,11 +304,20 @@ def compiler(conception, dossier):
             raise ErreurKicad(f"Reference en double : {ref}.")
         composants[ref] = {"lib_id": lib_id, "valeur": str(c.get("valeur") or lib_id.split(":")[1]),
                            "broches": broches(lib_id), "definition": definition(lib_id)}
-    net_de = {}
+    net_de, doubles = {}, []
     for net, refs in connexions.items():
         for rb in refs or []:
             for p in _resoudre_broche(str(rb), composants):
-                net_de[(rb.split(".")[0], p["numero"], p["unite"])] = str(net)
+                cle = (rb.split(".")[0], p["numero"], p["unite"])
+                if cle in net_de and net_de[cle] != str(net):
+                    doubles.append(f"{rb} est a la fois dans {net_de[cle]} et {net}")
+                net_de[cle] = str(net)
+    if doubles:
+        # Une broche dans deux nets les court-circuite : presque toujours une erreur de cablage.
+        raise ErreurKicad("Revue de conception : " + " ; ".join(dict.fromkeys(doubles))
+                          + ". Une broche n'appartient qu'a UN net : si ces nets sont le meme "
+                          "noeud, fusionne-les ; sinon corrige le cablage.")
+    revue_de_conception(composants, connexions, net_de, conception.get("non_connectees") or [])
 
     racine = _uuid()
     elements, libs = [], {}
@@ -305,6 +347,10 @@ def compiler(conception, dossier):
         papier = "A4"
 
     alimentations = set()
+    # rails deja pilotes par une broche « sortie d'alimentation » (sortie de regulateur...) :
+    # pas de drapeau d'alimentation, il entrerait en conflit avec elle
+    pilotes = {net for (ref, numero, _u), net in net_de.items()
+               if any(p["numero"] == numero and p["type"] == "power_out" for p in composants[ref]["broches"])}
     for (ref, u), (px, py) in positions.items():
         comp = composants[ref]
         libs[comp["lib_id"]] = comp["definition"]
@@ -335,8 +381,8 @@ def compiler(conception, dossier):
                 continue
             bx, by = px + p["x"], py - p["y"]
             net = net_de.get((ref, p["numero"], p["unite"]))
-            if net is None:
-                if p["type"] not in ("no_connect", "power_out"):
+            if net is None:                       # declaree non connectee (revue faite)
+                if p["type"] != "no_connect":
                     elements.append(["no_connect", ["at", bx, by], ["uuid", _uuid()]])
                 continue
             a = math.radians(p["angle"] + 180)
@@ -360,6 +406,8 @@ def compiler(conception, dossier):
     # Drapeaux d'alimentation : chaque rail est declare « alimente » (sinon l'ERC proteste).
     fx = 25.4
     for lib_id, valeur in sorted(alimentations):
+        if valeur in pilotes:
+            continue
         libs["power:PWR_FLAG"] = definition("power:PWR_FLAG")
         elements.append(_alim(lib_id, valeur, fx, 20.32, 0, racine))
         elements.append(["wire", ["pts", ["xy", fx, 20.32], ["xy", fx, 15.24]],
@@ -453,6 +501,19 @@ def exporter_svg(chemin, dossier, cadre=None):
 DOSSIER_SORTIE = RACINE / "output" / "kicad"
 
 
+def resume_vocal(dernier):
+    """Compte rendu fidele (lu a voix haute) : titre, valeurs et calculs reels, jamais ceux
+    qu'un modele aurait recites de memoire."""
+    if not dernier:
+        return ""
+    morceaux = [str(dernier.get("titre") or "Schema").rstrip(".") + "."]
+    if dernier.get("valeurs"):
+        morceaux.append("Composants : " + dernier["valeurs"] + ".")
+    if dernier.get("calculs"):
+        morceaux.append(" ; ".join(dernier["calculs"]).replace("~", "environ ") + ".")
+    return " ".join(morceaux)
+
+
 class AtelierKicad:
     """Les outils KiCad presentes a l'agent ingenieur (meme interface qu'un serveur MCP :
     outils() et appeler()), executes ici meme, sur le PC."""
@@ -462,17 +523,30 @@ class AtelierKicad:
         self.dernier = None                    # {"schema", "svg", "erreurs"} du dernier essai
 
     def outils(self, noms=None):
+        from core.circuits import MONTAGES
+        catalogue = " ; ".join(f"{nom} ({aide})" for nom, (_f, aide) in MONTAGES.items())
         definitions = [
+            ("appliquer_montage", "A UTILISER EN PRIORITE si la demande correspond a un montage classique : "
+             "cablage verifie et valeurs calculees exactement, schema compile et verifie par KiCad en un appel. "
+             "Montages : " + catalogue + ".",
+             {"montage": {"type": "string", "enum": sorted(MONTAGES)},
+              "parametres": {"type": "object", "description": "Parametres du montage, ex. {\"frequence\": 1, \"vcc\": 9}."}},
+             ["montage"]),
             ("chercher_symbole", "Cherche des symboles dans les bibliotheques KiCad installees "
              "(ex. 'NE555', 'LM317', 'resistor', 'LED', 'BC547', 'opamp dual'). Renvoie « Lib:Nom — description ».",
              {"requete": {"type": "string", "description": "Mots-cles."}}, ["requete"]),
             ("broches_symbole", "Liste les broches reelles d'un symbole : numero, nom, type electrique, unite.",
              {"symbole": {"type": "string", "description": "Identifiant « Lib:Nom », ex. Timer:NE555P."}}, ["symbole"]),
+            ("calculer", "Calcule EXACTEMENT une expression avec unites (ex. '1.44 / ((1 kohm + 2 * 68 kohm) "
+             "* 10 uF)' -> Hz ; '(9 V - 2 V) / 20 mA' -> ohm). Pour TOUTE valeur de composant : jamais de tete.",
+             {"expression": {"type": "string"}, "unite": {"type": "string", "description": "Unite voulue (optionnel)."}},
+             ["expression"]),
             ("compiler_schema", "Ecrit le schema KiCad, le fait verifier par KiCad (ERC) et exporte l'image. "
              "conception = {titre, composants: [{ref, symbole, valeur}], connexions: {NOM_DU_NET: "
              "['U1.TRIG', 'R2.2', ...]}}. Une broche s'ecrit REF.NUMERO ou REF.NOM. Les nets nommes GND, "
-             "+5V, +9V, +12V, +3V3, VCC... deviennent des symboles d'alimentation. Les broches sans net "
-             "recoivent une croix de non-connexion. Renvoie les erreurs ERC a corriger, ou le fichier produit.",
+             "+5V, +9V, +12V, +3V3, VCC... deviennent des symboles d'alimentation. Chaque broche doit etre "
+             "dans un net, ou listee dans non_connectees: ['U1.CONT'] si elle est volontairement libre. "
+             "Renvoie les erreurs de la revue de conception et de l'ERC a corriger, ou le fichier produit.",
              {"conception": {"type": "object", "description": "La conception complete."}}, ["conception"]),
         ]
         return [{"type": "function", "function": {"name": n, "description": d,
@@ -485,6 +559,17 @@ class AtelierKicad:
             if nom == "chercher_symbole":
                 trouves = chercher_symboles(arguments.get("requete", ""))
                 return "\n".join(f"{n} — {d[:90]}" for n, d in trouves) or "Aucun symbole : essaie d'autres mots."
+            if nom == "appliquer_montage":
+                from core.circuits import concevoir
+                conception, details = concevoir(str(arguments.get("montage", "")), arguments.get("parametres") or {})
+                rapport = self.appeler("compiler_schema", {"conception": conception})
+                if self.dernier and rapport.startswith("OK"):
+                    self.dernier["calculs"] = list(details)
+                return rapport + " Calculs : " + " ; ".join(details) + "."
+            if nom == "calculer":
+                from core.calcul import calculer as calcul_exact
+                res = calcul_exact(str(arguments.get("expression", "")), str(arguments.get("unite", "") or ""))
+                return f"Resultat exact : {res['texte']}"
             if nom == "broches_symbole":
                 lignes = [f"{p['numero']} = {p['nom']} ({p['type']}, unite {p['unite'] or 'commune'})"
                           for p in broches(str(arguments.get("symbole", "")))]
@@ -496,13 +581,16 @@ class AtelierKicad:
                 chemin, infos = compiler(conception, self.dossier)
                 erreurs, avertissements = erc(chemin)
                 svg = exporter_svg(chemin, self.dossier, infos["cadre"])
-                self.dernier = {"schema": chemin, "svg": svg, "erreurs": erreurs, "infos": infos}
+                valeurs = ", ".join(f"{c['ref']} = {c.get('valeur') or c['symbole'].split(':')[1]}"
+                                    for c in conception.get("composants", []))
+                self.dernier = {"schema": chemin, "svg": svg, "erreurs": erreurs, "infos": infos,
+                                "valeurs": valeurs, "titre": conception.get("titre", ""), "calculs": []}
                 if erreurs:
                     return (f"Schema ecrit mais l'ERC de KiCad signale {len(erreurs)} erreur(s) a corriger :\n- "
                             + "\n- ".join(erreurs[:12]))
                 suite = f" ({len(avertissements)} avertissement(s) mineurs)" if avertissements else ""
-                return (f"OK : schema verifie par KiCad, 0 erreur ERC{suite}. {infos['composants']} composants, "
-                        f"{infos['nets']} nets. Fichier : {chemin} ; image : {svg}.")
+                return (f"OK : schema verifie par KiCad, 0 erreur ERC{suite}. Composants : {valeurs}. "
+                        f"Fichier : {chemin} ; image : {svg}.")
             return f"Outil inconnu : {nom}."
         except (ErreurKicad, ValueError, KeyError, TypeError) as e:
             return f"ERREUR : {e}"
