@@ -108,7 +108,8 @@ audio:
 
 whisper:
   modele: "medium"
-  beam: 5                      # 5 = plus juste sur les sons proches ; 1 = plus rapide, plus d'erreurs
+  compute_type: "int8_float16" # sur GPU : meme justesse que float16, moitie moins de VRAM
+  beam: 5                     # 5 = plus juste sur les sons proches ; 1 = plus rapide, plus d'erreurs
 
 stt:                            # moteur de reconnaissance vocale (voir core/transcription.py)
   moteur: "auto"                # auto : Whisper local, sinon OpenAI | local : jamais de cloud | openai : toujours OpenAI
@@ -696,7 +697,8 @@ ocr:                           # texte des images et PDF scannes, Tesseract loca
   pages_max: 30                # pages lues au plus par PDF scanne
 
 fichiers:                      # fichiers locaux : PDF, Word, audio, video, images (tools/fichiers.py)
-  contexte: 12288              # jetons de contexte Ollama pour resumer / interroger un document
+  contexte: 0                  # jetons de contexte Ollama pour un document ; 0 = ceux de la
+                               # conversation (ollama.contexte) : pas de rechargement du modele
   timeout: 240                 # secondes max par reponse du modele sur un document
   morceaux_max: 8              # long document : nombre de parties resumees au plus (~9 000 caracteres chacune)
   ouvrir_page: true            # question sur un PDF : l'ouvrir dans Brave a la page de la reponse

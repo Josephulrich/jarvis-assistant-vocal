@@ -33,7 +33,7 @@ except Exception:
 import numpy as np
 import sounddevice as sd
 
-from core import (config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
+from core import (ancrage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
                   projets, registre, voix, llm)
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
@@ -117,9 +117,14 @@ SYSTEME_BASE = (
     "Ne reponds JAMAIS par de simples promesses en texte (« je vais le faire », « je m'en occupe », « je reflechis »). "
     "Identifie TOUJOURS l'action attendue et declenche IMMEDIATEMENT l'appel d'outil concerne des le premier tour. "
     "CONNAISSANCES ET RECHERCHE WEB : ta base de connaissances interne est figee dans le passe. "
-    "Pour toute question demandant une information recente, actuelle, un fait precis, des prix, une date de sortie, "
-    "ou toute information dont tu n'es pas absolument sur, appelle TOUJOURS chercher_web plutot que d'inventer "
-    "ou de dire que tu ne sais pas. "
+    "Pour la culture generale stable (geographie, histoire, sciences, litterature, cinema...), "
+    "reponds directement, sans chercher_web. "
+    "Appelle chercher_web pour ce qui change ou depasse tes connaissances : actualite, meteo, prix, "
+    "resultat recent, date de sortie, fait posterieur a ta date limite, ou si tu n'en sais rien. "
+    "Apres une recherche, recopie les noms propres LETTRE POUR LETTRE depuis les resultats, et "
+    "n'ajoute aucun commentaire ni detail absent des resultats. "
+    "Si l'utilisateur doute de ta reponse ou te demande de la confirmer, ne la repete pas : "
+    "appelle chercher_web pour la verifier, puis corrige-toi franchement si tu t'es trompe. "
     "Si aucun outil direct ne convient a une tache complexe d'automatisation ou de calcul, "
     "utilise executer_script_python pour ecrire et executer un script Python en tache de fond "
     "plutot que de promettre du vent ou de faire patienter l'utilisateur. "
@@ -770,6 +775,14 @@ _SESSION = personnalite.Session()     # conversation en cours (core/personnalite
 
 # Tours vocaux : la question vient d'une reconnaissance vocale qui se trompe parfois
 # de sons. Un humain corrige au contexte ; le modele doit faire pareil.
+# Mesure du 2026-11-03 : les modeles locaux connaissent la culture generale (6/6) mais pas
+# les palmares (au mieux 1/4 sur le Ballon d'Or) ; sans le web, ils les inventent.
+CONSIGNE_MEMOIRE_LOCALE = (
+    "TA MEMOIRE EST PEU FIABLE sur les palmares, laureats, classements, records et "
+    "statistiques d'une annee precise (ex : Ballon d'Or, Oscars, champions) : pour ceux-la, "
+    "appelle chercher_web, meme si la reponse te parait evidente."
+)
+
 CONSIGNE_TRANSCRIPTION = (
     "TRANSCRIPTION VOCALE : la question de l'utilisateur est une transcription automatique "
     "de sa voix ; elle peut contenir des mots mal entendus (homophones, mots mal coupés, "
@@ -894,6 +907,8 @@ def repondre(historique, silencieux=False):
     souvenirs = episodes.contexte_pour(question)
     if souvenirs:
         systeme += "\n\n" + souvenirs
+    if fournisseur.nom == "Ollama":
+        systeme += "\n\n" + CONSIGNE_MEMOIRE_LOCALE
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
@@ -905,6 +920,8 @@ def repondre(historique, silencieux=False):
     dernier_resultat = ""
     relance_vide = False
     relance_action = False
+    relance_ancrage = False
+    sources_web = []
     _CONTENU_EXTERNE_TOUR[0] = False
 
     def arreter_tour(texte):
@@ -929,9 +946,10 @@ def repondre(historique, silencieux=False):
             return arreter_tour("J'arrête cette demande : elle prend trop de temps.")
         # Parole en flux : Jarvis parle des la premiere phrase du modele.
         flux = None
-        if (not silencieux and not _parole_coupee() and not relance_action
+        if (not silencieux and not _parole_coupee() and not relance_action and not sources_web
                 and config.reglage("assistant.parole_en_flux", True)):
-            # (pas de flux pour une relance : le debut deja dit ne serait pas repete)
+            # (pas de flux pour une relance : le debut deja dit ne serait pas repete ;
+            # ni apres une recherche web : la reponse est verifiee avant d'etre dite)
             flux = _parole_en_flux(
                 appels_outils, lambda: fil_accuse.join() if fil_accuse else None)
         try:
@@ -995,6 +1013,9 @@ def repondre(historique, silencieux=False):
             historique.append({"role": "assistant", "content": reponse.content})
             resultats = _executer_outils(reponse.content)
             historique.append({"role": "user", "content": resultats})
+            if "chercher_web" in noms:
+                sources_web += [r["content"] for r in resultats
+                                if isinstance(r.get("content"), str)]
             if resultats and isinstance(resultats[-1].get("content"), str):
                 dernier_resultat = resultats[-1]["content"]
 
@@ -1059,6 +1080,20 @@ def repondre(historique, silencieux=False):
                         "derniere demande de l'utilisateur (lire_musique pour ecouter un titre ou "
                         "un opening, etc.), sans rien annoncer avant.")
             continue
+        absents = ancrage.noms_absents(texte, sources_web, question) if sources_web else []
+        if absents and not relance_ancrage and numero_tour < max_tours_outils:
+            # Un nom absent des resultats : invente ou mal recopie. Rien n'a ete dit.
+            LOG.warning("reponse non ancree (%s) : une relance", ", ".join(absents))
+            relance_ancrage = True
+            systeme += (f"\n\nATTENTION : {', '.join(absents)} n'apparait pas dans les resultats "
+                        "de recherche. Reponds de nouveau en recopiant les noms exacts des "
+                        "resultats, sans rien ajouter.")
+            continue
+        if absents:
+            LOG.warning("reponse non ancree apres relance (%s) : lecture de la source",
+                        ", ".join(absents))
+            extrait = ancrage.extrait_source(sources_web[-1])
+            texte = "Je ne peux pas le confirmer." + (f" La source dit : {extrait}" if extrait else "")
         # Jamais d'action annoncee sans outil execute ; reponse vide -> resultat reel.
         if not texte and dernier_resultat:
             texte = dernier_resultat
@@ -1138,10 +1173,13 @@ def charger_whisper():
     from faster_whisper import WhisperModel
     _ajouter_dll_nvidia()
 
+    # int8_float16 : meme justesse que float16 pour moitie moins de VRAM (medium : 1,1 Go
+    # au lieu de 2,0). Sur 8 Go, float16 + le modele Ollama debordaient en memoire partagee.
+    calcul = str(config.reglage("whisper.compute_type", "int8_float16") or "int8_float16")
     try:
-        modele = WhisperModel(MODELE_WHISPER, device="cuda", compute_type="float16")
+        modele = WhisperModel(MODELE_WHISPER, device="cuda", compute_type=calcul)
         modele.transcribe(np.zeros(TAUX, dtype=np.float32), language="fr")
-        print(f"Whisper {MODELE_WHISPER} sur GPU.")
+        print(f"Whisper {MODELE_WHISPER} sur GPU ({calcul}).")
         return modele
     except Exception as e:
         print(f"GPU indisponible ({type(e).__name__}), bascule sur CPU.")

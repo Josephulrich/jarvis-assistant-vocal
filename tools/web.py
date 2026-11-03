@@ -25,13 +25,18 @@ def router_recherche_web(phrase: str, piece: str = ""):
     return None
 
 """Outil de recherche web (DuckDuckGo)."""
+import logging
+
 from core.registre import outil
+
+LOG = logging.getLogger("jarvis.web")
 
 
 @outil(
     nom="chercher_web",
     description="Cherche une information actuelle sur le web. A utiliser pour "
-                "l'actualite, la meteo, les faits recents ou tout ce que tu ignores. JAMAIS "
+                "l'actualite, la meteo, les faits recents ou tout ce que tu ignores, pas "
+                "pour la culture generale stable que tu connais. JAMAIS "
                 "pour un fichier ou une ressource de l'utilisateur (CV, datasheet, rapport...) : "
                 "chercher_fichier d'abord, le web seulement si rien n'est trouve sur le PC.",
     parametres={
@@ -44,6 +49,7 @@ from core.registre import outil
 )
 def chercher_web(requete: str) -> str:
     """Cherche sur le web et renvoie les premiers resultats avec leurs sources."""
+    LOG.info("web: requete %r", requete)
     try:
         from ddgs import DDGS
     except ImportError:

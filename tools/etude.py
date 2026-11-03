@@ -44,7 +44,8 @@ def generer_questions(texte: str, nom: str, nombre: int = 5) -> str:
         contenu = discuter(
             systeme, demande, format_json=True,
             timeout=int(reglage("etude.timeout", 240) or 240),
-            contexte=int(reglage("etude.contexte", 12288) or 12288),
+            # sans reglage : la fenetre du modele principal (pas de rechargement Ollama)
+            contexte=int(reglage("etude.contexte", 0) or 0) or None,
         )
         resultat = json.loads(contenu)
         questions = resultat.get("questions") if isinstance(resultat, dict) else None

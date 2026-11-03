@@ -45,7 +45,8 @@ def afficher_reponses(visible: bool = True) -> str:
     nom="afficher_reponse",
     description="Réaffiche MA DERNIÈRE réponse dans la fenêtre overlay (surcharge "
                 "ponctuelle). Pour « affiche-le », « montre-le à l'écran », « remets-le "
-                "en fenêtre », « affiche ça ».",
+                "en fenêtre », « affiche ça ». JAMAIS pour une question ni pour faire "
+                "confirmer ou vérifier une réponse.",
     mcp_expose=False,
 )
 def afficher_reponse() -> str:

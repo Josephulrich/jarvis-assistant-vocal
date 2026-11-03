@@ -360,7 +360,7 @@ def _demander_ollama(modele, systeme, historique, json_seul=False):
     }
     if json_seul:
         corps["format"] = "json"
-    delai = max(20, min(int(reglage("cad.timeout_modele", 45) or 45), 900))
+    delai = max(20, min(int(reglage("cad.timeout_modele", 300) or 300), 900))
     for essai in (1, 2):                  # une erreur 500 d'Ollama est souvent passagere
         try:
             r = requests.post(f"{_hote_ollama()}/api/chat", json=corps, timeout=delai)
