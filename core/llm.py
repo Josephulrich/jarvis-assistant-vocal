@@ -347,7 +347,7 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
                 "stream": False,
                 # Sans think=false, qwen3.5 « reflechit » longuement : plus d'une minute
                 # au lieu de ~3 s pour decrire une image.
-                "think": bool(reglage("ollama.think", False)),
+                "think": reflexion_ollama(),
                 "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
                 "options": {"temperature": 0.2, "num_ctx": contexte_ollama()}
             }
@@ -538,6 +538,13 @@ def demander_confirmation_cloud(raison: str = "") -> bool:
 
 # --------------------------------------------------------------- Ollama (local)
 
+def reflexion_ollama():
+    """Valeur de « think » pour Ollama. gpt-oss ignore false et raisonne longuement (5 s
+    avant le premier mot, reponses vides) : il lui faut un niveau, « low » (1,6 s)."""
+    valeur = reglage("ollama.think", False)
+    return valeur if isinstance(valeur, str) and valeur else bool(valeur)
+
+
 def contexte_ollama():
     """Fenetre de contexte du modele local (jetons). Sans elle, Ollama s'arrete a 2 048 et
     TRONQUE en silence le debut du prompt : la consigne et les outils (4 000 a 18 000
@@ -576,7 +583,7 @@ class OllamaProvider(ProviderLLM):
         debut = time.monotonic()
         r = requests.post(f"{self.hote}/api/chat", timeout=180, json={
             "model": self.modele, "messages": messages, "stream": False,
-            "think": bool(reglage("ollama.think", False)),
+            "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3, "num_predict": 1, "num_ctx": contexte_ollama()}})
         r.raise_for_status()
@@ -661,7 +668,7 @@ class OllamaProvider(ProviderLLM):
         # de les executer. Un modele sans thinking ignore ce parametre.
         corps = {
             "model": self._modele_actif(), "messages": messages, "tools": tools,
-            "stream": False, "think": bool(reglage("ollama.think", False)),
+            "stream": False, "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
         if not tools:
@@ -686,7 +693,7 @@ class OllamaProvider(ProviderLLM):
         import requests
         corps = {
             "model": self._modele_actif(), "messages": messages, "tools": tools,
-            "stream": True, "think": bool(reglage("ollama.think", False)),
+            "stream": True, "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
             "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
         if not tools:

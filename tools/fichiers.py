@@ -388,7 +388,7 @@ def _demander_modele(systeme, contenu):
     if mode_actuel() == "local":
         import requests
         fournisseur = llm.OllamaProvider()
-        corps = {"model": fournisseur.modele, "stream": False, "think": False,
+        corps = {"model": fournisseur.modele, "stream": False, "think": llm.reflexion_ollama(),
                  "messages": [{"role": "system", "content": systeme},
                               {"role": "user", "content": contenu}],
                  # meme fenetre que la conversation par defaut : une autre valeur force

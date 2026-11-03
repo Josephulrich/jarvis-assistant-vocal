@@ -32,6 +32,14 @@ class WhisperVramTests(unittest.TestCase):
         self.assertEqual(whisper.call_args.kwargs["compute_type"], "float16")
 
 
+class ReflexionTests(unittest.TestCase):
+    def test_niveau_de_reflexion_transmis_tel_quel(self):
+        from core import llm
+        for valeur, attendu in (("low", "low"), (False, False), (True, True), (None, False)):
+            with patch.object(llm, "reglage", lambda c, d=None: valeur):
+                self.assertEqual(llm.reflexion_ollama(), attendu)
+
+
 class FenetreContexteTests(unittest.TestCase):
     def test_document_utilise_la_fenetre_de_la_conversation(self):
         from core import llm

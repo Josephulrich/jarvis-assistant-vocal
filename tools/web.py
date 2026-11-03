@@ -35,8 +35,8 @@ LOG = logging.getLogger("jarvis.web")
 @outil(
     nom="chercher_web",
     description="Cherche une information actuelle sur le web. A utiliser pour "
-                "l'actualite, la meteo, les faits recents ou tout ce que tu ignores, pas "
-                "pour la culture generale stable que tu connais. JAMAIS "
+                "l'actualite, la meteo, les faits recents ou tout ce que tu ignores, jamais "
+                "pour une reponse que tu connais deja. JAMAIS "
                 "pour un fichier ou une ressource de l'utilisateur (CV, datasheet, rapport...) : "
                 "chercher_fichier d'abord, le web seulement si rien n'est trouve sur le PC.",
     parametres={

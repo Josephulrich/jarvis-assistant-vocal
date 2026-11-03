@@ -22,6 +22,7 @@ def discuter(systeme: str, utilisateur: str, *, modele: str = "",
     if not modele:
         raise ValueError("Aucun modèle Ollama n'est configuré (ollama.modele).")
 
+    from core.llm import reflexion_ollama
     corps = {
         "model": modele,
         "messages": [
@@ -29,7 +30,7 @@ def discuter(systeme: str, utilisateur: str, *, modele: str = "",
             {"role": "user", "content": utilisateur},
         ],
         "stream": False,
-        "think": False,
+        "think": reflexion_ollama(),
         "options": {"temperature": 0},
     }
     if format_json:

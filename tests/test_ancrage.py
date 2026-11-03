@@ -39,7 +39,7 @@ class NomsTests(unittest.TestCase):
 
 
 class BoucleTests(unittest.TestCase):
-    def _repondre(self, finales):
+    def _repondre(self, finales, nom="Test", limite=""):
         import jarvis
         reponses = iter([Reponse("tool_use", [Bloc("tool_use", id="1", name="chercher_web",
                                                    input={"requete": "Ballon d'Or 2004"})])]
@@ -47,16 +47,17 @@ class BoucleTests(unittest.TestCase):
         systemes = []
 
         class Modele(ProviderLLM):
-            nom = "Test"
-
             def repondre(self, systeme, historique, outils):
                 systemes.append(systeme)
                 return next(reponses)
 
+        Modele.nom = nom
+
         dits = []
         historique = [{"role": "user", "content": "Qui a gagné le Ballon d'Or 2004 ?"}]
         resultats = [{"type": "tool_result", "tool_use_id": "1", "content": RESULTAT}]
-        reglage = lambda c, d=None: False if c == "assistant.parole_en_flux" else d  # noqa: E731
+        reglages = {"assistant.parole_en_flux": False, "ollama.limite_connaissances": limite}
+        reglage = lambda c, d=None: reglages.get(c, d)  # noqa: E731
         with patch("core.llm.llm", return_value=Modele()), \
                 patch.object(jarvis, "_repondre_route_prioritaire_commune", return_value=None), \
                 patch.object(jarvis, "_hud"), \
@@ -79,6 +80,16 @@ class BoucleTests(unittest.TestCase):
         texte, dits, _ = self._repondre(["C'était Andriy Tchomraï.", "C'était Andriy Tchomraï."])
         self.assertIn("Andriy Chevtchenko", texte)
         self.assertNotIn("Tchomraï", " ".join(dits))
+
+    def test_date_limite_configuree_remplace_la_regle_des_palmares(self):
+        *_, systemes = self._repondre(["C'était Andriy Chevtchenko."], nom="Ollama", limite="juin 2024")
+        self.assertIn("DATE LIMITE DE CONNAISSANCES EST juin 2024", systemes[0])
+        self.assertNotIn("TA MEMOIRE EST PEU FIABLE", systemes[0])
+
+    def test_sans_date_limite_les_palmares_restent_verifies(self):
+        *_, systemes = self._repondre(["C'était Andriy Chevtchenko."], nom="Ollama")
+        self.assertIn("TA MEMOIRE EST PEU FIABLE", systemes[0])
+        self.assertNotIn("DATE LIMITE DE CONNAISSANCES EST", systemes[0])
 
     def test_reponse_ancree_sans_relance(self):
         texte, _, systemes = self._repondre(["C'était Andriy Chevtchenko."])

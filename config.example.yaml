@@ -43,6 +43,8 @@ ollama:                        # mode local : modele de langage local (http://lo
                                # « ollama signin » une fois) ; la conversation quitte alors le PC.
                                # Repli automatique sur « modele » si le cloud ne repond pas.
   modele_cloud: "gpt-oss:120b-cloud"
+  limite_connaissances: ""     # date limite du modele (ex. "juin 2024") : avant, il repond de
+                               # memoire ; apres, recherche web. Vide = palmares verifies sur le web
   contexte: 24576              # fenetre du modele (jetons). Indispensable : sans elle Ollama coupe a
                                # 2 048 et TRONQUE en silence la consigne et les outils (4 000 a 18 000).
                                # Ollama recent requis (le tool-calling qwen3.5 buggait sur d'anciennes versions).

@@ -117,10 +117,9 @@ SYSTEME_BASE = (
     "Ne reponds JAMAIS par de simples promesses en texte (« je vais le faire », « je m'en occupe », « je reflechis »). "
     "Identifie TOUJOURS l'action attendue et declenche IMMEDIATEMENT l'appel d'outil concerne des le premier tour. "
     "CONNAISSANCES ET RECHERCHE WEB : ta base de connaissances interne est figee dans le passe. "
-    "Pour la culture generale stable (geographie, histoire, sciences, litterature, cinema...), "
-    "reponds directement, sans chercher_web. "
-    "Appelle chercher_web pour ce qui change ou depasse tes connaissances : actualite, meteo, prix, "
-    "resultat recent, date de sortie, fait posterieur a ta date limite, ou si tu n'en sais rien. "
+    "Si tu connais la reponse, donne-la directement, sans chercher_web, quel que soit le sujet. "
+    "Appelle chercher_web seulement si tu ne la connais pas, si elle depasse ta date limite de "
+    "connaissances, ou si elle change avec le temps : actualite, meteo, prix, resultat recent. "
     "Apres une recherche, recopie les noms propres LETTRE POUR LETTRE depuis les resultats, et "
     "n'ajoute aucun commentaire ni detail absent des resultats. "
     "Si l'utilisateur doute de ta reponse ou te demande de la confirmer, ne la repete pas : "
@@ -773,8 +772,6 @@ def _repondre_route_prioritaire_commune(historique, silencieux=False):
 
 _SESSION = personnalite.Session()     # conversation en cours (core/personnalite.py)
 
-# Tours vocaux : la question vient d'une reconnaissance vocale qui se trompe parfois
-# de sons. Un humain corrige au contexte ; le modele doit faire pareil.
 # Mesure du 2026-11-03 : les modeles locaux connaissent la culture generale (6/6) mais pas
 # les palmares (au mieux 1/4 sur le Ballon d'Or) ; sans le web, ils les inventent.
 CONSIGNE_MEMOIRE_LOCALE = (
@@ -782,6 +779,23 @@ CONSIGNE_MEMOIRE_LOCALE = (
     "statistiques d'une annee precise (ex : Ballon d'Or, Oscars, champions) : pour ceux-la, "
     "appelle chercher_web, meme si la reponse te parait evidente."
 )
+
+
+def consigne_date_limite():
+    """Frontiere du savoir du cerveau local. Passe sa date limite, un modele ne remarque
+    pas toujours qu'il ignore : gpt-oss (juin 2024) affirmait Biden et Haaland pour 2024.
+    Sans date configuree (petit modele), sa memoire n'est pas fiable sur les palmares."""
+    limite = config.reglage("ollama.limite_connaissances", "")
+    if not limite:
+        return CONSIGNE_MEMOIRE_LOCALE
+    return (f"TA DATE LIMITE DE CONNAISSANCES EST {limite}. Avant, reponds directement. Pour "
+            f"tout fait posterieur, ou de l'annee meme de cette date, ta memoire ne vaut rien, "
+            "meme si une reponse te vient : appelle chercher_web. N'affirme jamais qu'un "
+            "evenement n'a pas encore eu lieu : compare a la date locale du contexte.")
+
+
+# Tours vocaux : la question vient d'une reconnaissance vocale qui se trompe parfois
+# de sons. Un humain corrige au contexte ; le modele doit faire pareil.
 
 CONSIGNE_TRANSCRIPTION = (
     "TRANSCRIPTION VOCALE : la question de l'utilisateur est une transcription automatique "
@@ -908,7 +922,7 @@ def repondre(historique, silencieux=False):
     if souvenirs:
         systeme += "\n\n" + souvenirs
     if fournisseur.nom == "Ollama":
-        systeme += "\n\n" + CONSIGNE_MEMOIRE_LOCALE
+        systeme += "\n\n" + consigne_date_limite()
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
