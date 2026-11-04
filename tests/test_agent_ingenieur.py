@@ -36,7 +36,7 @@ class AgentTest(unittest.TestCase):
         serveur = FauxServeur([RuntimeError("pin 'TRIG' inconnue"), "OK : sortie.svg"])
         vus = []
 
-        def chat(messages, outils):
+        def chat(messages, outils, nom_modele=None):
             vus.append(messages[-1])
             return ([appel("compile_schematic", design={}), appel("compile_schematic", design={"v": 2}),
                      {"content": "Schema 555 produit."}])[len(vus) - 1]

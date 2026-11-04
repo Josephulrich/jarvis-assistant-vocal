@@ -17,9 +17,8 @@ class VisionTests(unittest.TestCase):
         registre.charger_outils()
 
     def test_outils_vision_sont_n1(self):
-        """Vérifie que capture_screen et voir_ecran sont bien des outils de niveau N1."""
+        """Vérifie que capture_screen est bien un outil de niveau N1."""
         self.assertEqual(registre.niveau("capture_screen"), "N1")
-        self.assertEqual(registre.niveau("voir_ecran"), "N1")
 
     def test_routage_phrase_vocale(self):
         """Vérifie que la phrase demandée par l'utilisateur route directement vers la vision."""
@@ -50,31 +49,23 @@ class VisionTests(unittest.TestCase):
         self.assertIn("image", res)
         self.assertEqual(res["image"]["media_type"], "image/jpeg")
 
-        # Vérifie que le fichier temporaire existe
-        chemin_temp = ecran.chemin_capture_temp()
-        self.assertTrue(chemin_temp.exists())
-        self.assertTrue(chemin_temp.name.endswith(".png"))
-
-        # Vérifie la diffusion de l'événement vision au HUD
-        mock_diffuser.assert_called()
-        appel = mock_diffuser.call_args[0][0]
-        self.assertEqual(appel.get("t"), "vision")
-        self.assertEqual(appel.get("action"), "capture")
-        self.assertIn("/api/vision/capture.png", appel.get("url", ""))
+        # La capture reste en mémoire pour le HUD : jamais écrite sur le disque
+        self.assertTrue(ecran.derniere_capture_jpeg())
 
     @patch("core.llm.analyser_vision")
     @patch("tools.ecran.capture_screen")
-    def test_voir_ecran_delegue_au_llm(self, mock_capture, mock_analyser):
-        """Vérifie que voir_ecran prend la capture et transmet le base64 à analyser_vision."""
+    def test_analyser_ecran_delegue_au_llm(self, mock_capture, mock_analyser):
+        """Vérifie que analyser_ecran prend la capture et transmet le base64 à analyser_vision."""
         mock_capture.return_value = {
             "image": {"media_type": "image/jpeg", "data": "base64dummydata"},
             "apercu": "Capture test",
         }
         mock_analyser.return_value = "Je vois une fenêtre de terminal ouverte."
 
-        rep = ecran.voir_ecran("Qu'y a-t-il à l'écran ?")
+        with patch("core.routage.mode_actuel", return_value="local"):
+            rep = ecran.analyser_ecran("Qu'y a-t-il à l'écran ?")
         self.assertEqual(rep, "Je vois une fenêtre de terminal ouverte.")
-        mock_analyser.assert_called_once_with(question="Qu'y a-t-il à l'écran ?", image_b64="base64dummydata")
+        self.assertEqual(mock_analyser.call_args.args[:2], ("Qu'y a-t-il à l'écran ?", "base64dummydata"))
 
     @patch("core.llm.demander_confirmation_cloud")
     def test_analyser_vision_refus_cloud_reste_local(self, mock_demande):

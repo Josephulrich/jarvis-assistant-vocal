@@ -2,6 +2,17 @@
 # Ce bloc est recopie tel quel dans les scripts de maquette qui en ont besoin : le script
 # exporte reste autonome (CadQuery seul). `cq` et `math` sont fournis par l'executeur.
 
+# Cotes ISO, par diametre nominal. Hors table : proportions usuelles.
+_ISO_4762 = {2: (3.8, 2, 1.5), 2.5: (4.5, 2.5, 2), 3: (5.5, 3, 2.5), 4: (7, 4, 3), 5: (8.5, 5, 4),
+             6: (10, 6, 5), 8: (13, 8, 6), 10: (16, 10, 8), 12: (18, 12, 10)}   # dk, k, six pans
+_ISO_4017 = {3: (5.5, 2), 4: (7, 2.8), 5: (8, 3.5), 6: (10, 4), 8: (13, 5.3), 10: (16, 6.4),
+             12: (18, 7.5)}                                                     # surplats, k
+_ISO_10642 = {3: (6.72, 1.7), 4: (8.96, 2.7), 5: (11.2, 2.7), 6: (13.44, 3.3), 8: (17.92, 4.4),
+              10: (22.4, 5.5), 12: (26.88, 6.5)}                                # dk, k
+_ISO_4032 = {3: (5.5, 2.4), 4: (7, 3.2), 5: (8, 4.7), 6: (10, 5.2), 8: (13, 6.8), 10: (16, 8.4),
+             12: (18, 10.8)}                                                    # surplats, m
+
+
 def _profil_filet(rayon_mineur, rayon_majeur, pas, interieur=False):
     """Profil trapezoidal ISO (60 degres) dans le plan XZ, a la position x = rayon."""
     bas, haut = pas * 0.36, pas * 0.0625            # demi-largeurs a la racine et a la crete
@@ -43,18 +54,18 @@ def vis(diametre, longueur, pas, diametre_mineur=None, tete="hexagonale", longue
     tige = tige.intersect(enveloppe)
     if tete == "aucune":
         return tige
-    if tete == "cylindrique":                       # CHC ISO 4762 : D = 1.5 d, H = d, six pans creux
-        h = diametre
-        corps = cq.Workplane("XY").workplane(offset=longueur).circle(0.75 * diametre).extrude(h)
+    if tete == "cylindrique":                       # CHC ISO 4762, six pans creux
+        dk, h, cle = _ISO_4762.get(diametre, (1.5 * diametre, diametre, 0.8 * diametre))
+        corps = cq.Workplane("XY").workplane(offset=longueur).circle(dk / 2).extrude(h)
         corps = corps.cut(cq.Workplane("XY").workplane(offset=longueur + h * 0.45)
-                          .polygon(6, 0.5 * diametre / math.cos(math.pi / 6)).extrude(h))
+                          .polygon(6, cle / math.cos(math.pi / 6)).extrude(h))
     elif tete == "fraisee":                         # ISO 10642 : cone a 90 degres
-        h = diametre * 0.6
-        corps = cq.Workplane("XY").add(cq.Solid.makeCone(diametre / 2, diametre, h)
+        dk, h = _ISO_10642.get(diametre, (2 * diametre, 0.6 * diametre))
+        corps = cq.Workplane("XY").add(cq.Solid.makeCone(diametre / 2, dk / 2, h)
                                        .translate(cq.Vector(0, 0, longueur - h)))
         return tige.union(corps)
-    else:                                           # hexagonale ISO 4017 : s ~ 1.6 d, k ~ 0.65 d
-        s, h = 1.6 * diametre, 0.65 * diametre
+    else:                                           # hexagonale ISO 4017
+        s, h = _ISO_4017.get(diametre, (1.6 * diametre, 0.65 * diametre))
         corps = (cq.Workplane("XY").workplane(offset=longueur)
                  .polygon(6, s / math.cos(math.pi / 6)).extrude(h).edges(">Z or <Z").chamfer(h * 0.08))
     return tige.union(corps)
@@ -62,8 +73,8 @@ def vis(diametre, longueur, pas, diametre_mineur=None, tete="hexagonale", longue
 
 def ecrou(diametre, pas, epaisseur=None, diametre_mineur=None):
     """Ecrou hexagonal ISO 4032 taraude, pose sur z = 0."""
-    s = 1.6 * diametre
-    h = epaisseur or 0.8 * diametre
+    s, m = _ISO_4032.get(diametre, (1.6 * diametre, 0.8 * diametre))
+    h = epaisseur or m
     corps = cq.Workplane("XY").polygon(6, s / math.cos(math.pi / 6)).extrude(h)
     corps = corps.edges(">Z or <Z").chamfer(h * 0.08)
     corps = corps.cut(cq.Workplane("XY").circle(diametre / 2).extrude(h))

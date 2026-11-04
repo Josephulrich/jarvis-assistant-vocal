@@ -22,14 +22,14 @@ class WhisperVramTests(unittest.TestCase):
             jarvis.charger_whisper()
         return whisper
 
-    def test_gpu_en_int8_float16_par_defaut(self):
+    def test_gpu_en_float16_par_defaut(self):
         whisper = self._charger({})
         self.assertEqual(whisper.call_args.kwargs,
-                         {"device": "cuda", "compute_type": "int8_float16"})
+                         {"device": "cuda", "compute_type": "float16"})
 
     def test_precision_reglable(self):
-        whisper = self._charger({"whisper.compute_type": "float16"})
-        self.assertEqual(whisper.call_args.kwargs["compute_type"], "float16")
+        whisper = self._charger({"whisper.compute_type": "int8_float16"})
+        self.assertEqual(whisper.call_args.kwargs["compute_type"], "int8_float16")
 
 
 class CouchesGpuTests(unittest.TestCase):

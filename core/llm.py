@@ -26,6 +26,7 @@ try:
 except Exception:
     pass
 
+from core import tri_cloud
 from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 from core import cloud
 
@@ -347,9 +348,10 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
                 "stream": False,
                 # Sans think=false, qwen3.5 « reflechit » longuement : plus d'une minute
                 # au lieu de ~3 s pour decrire une image.
-                "think": reflexion_ollama(),
+                "think": reflexion_ollama(modele_vision_local),
                 "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
-                "options": {"temperature": 0.2, "num_ctx": contexte_ollama(), **couches_gpu()}
+                "options": {"temperature": 0.2, "num_ctx": contexte_ollama(),
+                            **({} if est_cloud(modele_vision_local) else couches_gpu())}
             }
             r = requests.post(f"{hote}/api/chat", json=corps, timeout=60)
             if r.status_code == 200:
@@ -538,10 +540,16 @@ def demander_confirmation_cloud(raison: str = "") -> bool:
 
 # --------------------------------------------------------------- Ollama (local)
 
-def reflexion_ollama():
+def est_cloud(modele):
+    """Vrai pour un modele Ollama Cloud (« gpt-oss:120b-cloud », « gemma4:cloud »)."""
+    return str(modele or "").endswith("cloud")
+
+
+def reflexion_ollama(modele=""):
     """Valeur de « think » pour Ollama. gpt-oss ignore false et raisonne longuement (5 s
     avant le premier mot, reponses vides) : il lui faut un niveau, « low » (1,6 s)."""
-    valeur = reglage("ollama.think", False)
+    valeur = reglage("ollama.think_cloud" if est_cloud(modele) else "ollama.think",
+                     "low" if est_cloud(modele) else False)
     return valeur if isinstance(valeur, str) and valeur else bool(valeur)
 
 
@@ -566,6 +574,7 @@ class OllamaProvider(ProviderLLM):
     nom = "Ollama"
     secours = None                       # modele local de repli quand le cerveau est cloud
     _cloud_en_pause_jusqu = 0.0
+    _appel = threading.local()         # choix du modele, propre a chaque appel
 
     def __init__(self):
         self.hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
@@ -587,14 +596,15 @@ class OllamaProvider(ProviderLLM):
         """Charge le modele sur le GPU et met le prompt systeme en cache, pour que
         la premiere vraie question ne paie ni le chargement ni la lecture du prompt."""
         import requests
+        systeme = tri_cloud.pour_modele(systeme, self.modele_cloud_actif())
         messages = ([{"role": "system", "content": systeme}] if systeme else []) + [
             {"role": "user", "content": "Bonjour."}]
         debut = time.monotonic()
         r = requests.post(f"{self.hote}/api/chat", timeout=180, json={
             "model": self.modele, "messages": messages, "stream": False,
-            "think": reflexion_ollama(),
+            "think": reflexion_ollama(self.modele),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_predict": 1, "num_ctx": contexte_ollama(), **couches_gpu()}})
+            "options": self._options(num_predict=1)})
         r.raise_for_status()
         LOG.info("ollama: modele %s prechauffe en %.1fs", self.modele, time.monotonic() - debut)
 
@@ -648,9 +658,30 @@ class OllamaProvider(ProviderLLM):
             for o in outils]
 
     def _modele_actif(self):
-        if self.secours and time.monotonic() < self._cloud_en_pause_jusqu:
+        if self.secours and (getattr(self._appel, "local", False)
+                             or time.monotonic() < self._cloud_en_pause_jusqu):
             return self.secours
         return self.modele
+
+    def modele_cloud_actif(self):
+        return est_cloud(self._modele_actif())
+
+    def _options(self, **autres):
+        """Options de l'appel. Pas de couches pour un modele qui ne tourne pas ici."""
+        return {"temperature": 0.3, "num_ctx": contexte_ollama(), **autres,
+                **({} if self.modele_cloud_actif() else couches_gpu())}
+
+    def _preparer(self, systeme, historique):
+        """Tri de confidentialite de cet appel : ce qui est sensible reste sur le PC."""
+        self._appel.local = False
+        if not self.modele_cloud_actif():
+            return tri_cloud.pour_modele(systeme, False), historique
+        rester, public = tri_cloud.trier(historique)
+        if rester:
+            LOG.info("confidentialite : demande sensible, modele local %s", self.secours)
+            self._appel.local = True
+            return tri_cloud.pour_modele(systeme, False), historique
+        return tri_cloud.pour_modele(systeme, True), public
 
     def _repli(self, erreur):
         """Le grand modele cloud a echoue : bascule sur le local pour 10 min. Vrai si repli."""
@@ -677,9 +708,8 @@ class OllamaProvider(ProviderLLM):
         # de les executer. Un modele sans thinking ignore ce parametre.
         corps = {
             "model": self._modele_actif(), "messages": messages, "tools": tools,
-            "stream": False, "think": reflexion_ollama(),
-            "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_ctx": contexte_ollama(), **couches_gpu()}}
+            "stream": False, "think": reflexion_ollama(self._modele_actif()),
+            "keep_alive": self.garder_charge, "options": self._options()}
         if not tools:
             corps.pop("tools")
         r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
@@ -702,9 +732,8 @@ class OllamaProvider(ProviderLLM):
         import requests
         corps = {
             "model": self._modele_actif(), "messages": messages, "tools": tools,
-            "stream": True, "think": reflexion_ollama(),
-            "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_ctx": contexte_ollama(), **couches_gpu()}}
+            "stream": True, "think": reflexion_ollama(self._modele_actif()),
+            "keep_alive": self.garder_charge, "options": self._options()}
         if not tools:
             corps.pop("tools")
         texte, appels = [], []
@@ -727,11 +756,12 @@ class OllamaProvider(ProviderLLM):
         return {"message": {"content": "".join(texte), "tool_calls": appels}}
 
     def repondre_flux(self, systeme, historique, outils, sur_texte):
-        messages = self._traduire(systeme, historique)
+        systeme_appel, historique_appel = self._preparer(systeme, historique)
+        messages = self._traduire(systeme_appel, historique_appel)
         seuil = int(reglage("routage.seuil_contexte_lourd", 12000))
         taille = sum(len(m.get("content", "")) for m in messages
                      if isinstance(m.get("content", ""), str))
-        if taille > seuil:
+        if taille > seuil and not self.modele_cloud_actif():
             # Contexte lourd : demande de bascule cloud, gere par le chemin complet.
             return super().repondre_flux(systeme, historique, outils, sur_texte)
         emis = []
@@ -765,14 +795,15 @@ class OllamaProvider(ProviderLLM):
         return Reponse(stop, blocs)
 
     def repondre(self, systeme, historique, outils):
-        messages = self._traduire(systeme, historique)
+        systeme_appel, historique_appel = self._preparer(systeme, historique)
+        messages = self._traduire(systeme_appel, historique_appel)
         tools = self._outils(outils)
 
         # 1. Vérification du contexte lourd
         seuil = int(reglage("routage.seuil_contexte_lourd", 12000))
         taille_contexte = sum(len(m.get("content", "")) for m in messages if isinstance(m.get("content", ""), str))
 
-        if taille_contexte > seuil:
+        if taille_contexte > seuil and not self.modele_cloud_actif():
             LOG.info("ollama: contexte lourd détecté (%d caractères > seuil %d)", taille_contexte, seuil)
             if demander_confirmation_cloud("contexte lourd"):
                 LOG.info("Routeur: basculement cloud autorisé pour contexte lourd. Appel de freellmpool/cloud.")

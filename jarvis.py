@@ -34,7 +34,7 @@ import numpy as np
 import sounddevice as sd
 
 from core import (ancrage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
-                  projets, registre, voix, llm)
+                  projets, registre, tri_cloud, voix, llm)
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
 from core.interruption import Detecteur, ordre_arret, transcrire_interruption
@@ -213,9 +213,8 @@ def _refaire_systeme(memoire_courante):
         config.reglage("assistant.personnalite", personnalite.DEFAUT),
         config.reglage("assistant.prenom_utilisateur", ""),
         config.reglage("assistant.createur", ""))
-    SYSTEME_COURANT = (persona + "\n\n" + SYSTEME_BASE
-                       + memoire.texte_pour_systeme(memoire_courante)
-                       + projets.texte_pour_systeme())
+    SYSTEME_COURANT = (persona + "\n\n" + SYSTEME_BASE + tri_cloud.local(
+        memoire.texte_pour_systeme(memoire_courante) + projets.texte_pour_systeme()))
 
 
 # ---------------------------------------------------------------- HUD (option)
@@ -781,17 +780,16 @@ CONSIGNE_MEMOIRE_LOCALE = (
 )
 
 
-def consigne_date_limite():
-    """Frontiere du savoir du cerveau local. Passe sa date limite, un modele ne remarque
-    pas toujours qu'il ignore : gpt-oss (juin 2024) affirmait Biden et Haaland pour 2024.
-    Sans date configuree (petit modele), sa memoire n'est pas fiable sur les palmares."""
-    limite = config.reglage("ollama.limite_connaissances", "")
-    if not limite:
-        return CONSIGNE_MEMOIRE_LOCALE
-    return (f"TA DATE LIMITE DE CONNAISSANCES EST {limite}. Avant, reponds directement. Pour "
-            f"tout fait posterieur, ou de l'annee meme de cette date, ta memoire ne vaut rien, "
-            "meme si une reponse te vient : appelle chercher_web. N'affirme jamais qu'un "
-            "evenement n'a pas encore eu lieu : compare a la date locale du contexte.")
+def consigne_savoir():
+    """Frontiere du savoir, propre a chaque cerveau. Passe sa date limite, un modele ne
+    remarque pas toujours qu'il ignore : gpt-oss (juin 2024) affirmait Biden et Haaland
+    pour 2024. Le modele local, lui, n'est pas fiable sur les palmares."""
+    limite = config.reglage("ollama.limite_connaissances", "juin 2024") or "juin 2024"
+    return tri_cloud.local(CONSIGNE_MEMOIRE_LOCALE) + tri_cloud.cloud(
+        f"TA DATE LIMITE DE CONNAISSANCES EST {limite}. Avant, reponds directement. Pour "
+        "tout fait posterieur, ou de l'annee meme de cette date, ta memoire ne vaut rien, "
+        "meme si une reponse te vient : appelle chercher_web. N'affirme jamais qu'un "
+        "evenement n'a pas encore eu lieu : compare a la date locale du contexte.")
 
 
 # Tours vocaux : la question vient d'une reconnaissance vocale qui se trompe parfois
@@ -881,7 +879,8 @@ def repondre(historique, silencieux=False):
     # (jamais zero outil pour une phrase courte : « et 2005 ? » reste une question, et un
     # modele prive de l'outil l'appelle quand meme, avec des arguments inventes)
     from core import tache
-    systeme = _systeme_du_jour() + tache.contexte()    # « recommence », « modifie-le »...
+    # (tache et souvenirs resument des resultats d'outils : ils ne partent pas au cloud)
+    systeme = _systeme_du_jour() + tri_cloud.local(tache.contexte())  # « recommence »...
     en_cours = tache.derniere()
     if en_cours and (tache.est_reprise(question) or tache.est_suite(question)
                      or (modules_outils == set() and len(question.split()) <= 8)):
@@ -922,9 +921,9 @@ def repondre(historique, silencieux=False):
     # « Tu te souviens… », « la derniere fois… » : echanges passes retrouves (local).
     souvenirs = episodes.contexte_pour(question)
     if souvenirs:
-        systeme += "\n\n" + souvenirs
+        systeme += tri_cloud.local("\n\n" + souvenirs)
     if fournisseur.nom == "Ollama":
-        systeme += "\n\n" + consigne_date_limite()
+        systeme += "\n\n" + consigne_savoir()
     max_tours_outils = max(1, min(
         int(config.reglage("assistant.max_tours_outils", 6) or 6), 12))
     max_appels_outils = max(1, min(
@@ -973,10 +972,13 @@ def repondre(historique, silencieux=False):
             schemas = registre.schemas_api(
                 local_seulement=(fournisseur.nom == "Ollama"), modules=modules_outils,
                 avec_facades=bool(config.reglage("assistant.facades", True)))
+            # Ollama fait lui-meme le tri selon le modele de chaque appel.
+            consigne = (systeme if fournisseur.nom == "Ollama"
+                        else tri_cloud.pour_modele(systeme, False))
             if flux is not None:
-                reponse = fournisseur.repondre_flux(systeme, historique, schemas, flux)
+                reponse = fournisseur.repondre_flux(consigne, historique, schemas, flux)
             else:
-                reponse = fournisseur.repondre(systeme, historique, schemas)
+                reponse = fournisseur.repondre(consigne, historique, schemas)
             LOG.info("latence LLM %s %.3fs (tour=%s, outils=%s)",
                      fournisseur.nom, time.monotonic() - debut_llm,
                      numero_tour + 1,
@@ -1189,9 +1191,9 @@ def charger_whisper():
     from faster_whisper import WhisperModel
     _ajouter_dll_nvidia()
 
-    # int8_float16 : meme justesse que float16 pour moitie moins de VRAM (medium : 1,1 Go
+    # int8_float16 prend moitie moins de VRAM que float16 (medium : 1,1 Go
     # au lieu de 2,0). Sur 8 Go, float16 + le modele Ollama debordaient en memoire partagee.
-    calcul = str(config.reglage("whisper.compute_type", "int8_float16") or "int8_float16")
+    calcul = str(config.reglage("whisper.compute_type", "float16") or "float16")
     try:
         modele = WhisperModel(MODELE_WHISPER, device="cuda", compute_type=calcul)
         modele.transcribe(np.zeros(TAUX, dtype=np.float32), language="fr")
@@ -1618,7 +1620,10 @@ def traiter(audio, whisper, historique, flux, reveil):
     debut_stt = time.monotonic()
     from core.transcription import invite_contexte, repete_l_invite
     # Le sujet de la conversation aide Whisper a trancher entre des sons proches.
-    invite = invite_contexte(historique, config.reglage("assistant.prenom_utilisateur", ""))
+    # Sans indice par defaut : sur un son faible, Whisper recrachait l'indice (« ...avec
+    # Jarvis et Joseph ») et Jarvis repondait a une phrase jamais dite.
+    invite = (invite_contexte(historique, config.reglage("assistant.prenom_utilisateur", ""))
+              if config.reglage("whisper.indice_contexte", False) else None)
     segments, _ = whisper.transcribe(audio, language="fr", beam_size=BEAM_WHISPER,
                                      initial_prompt=invite)
     question = nettoyer(" ".join(s.text for s in segments).strip())

@@ -30,6 +30,7 @@ from pathlib import Path
 
 FORMES = {
     "boite": ("longueur", "largeur", "hauteur"),
+    "boite_creuse": ("longueur", "largeur", "hauteur", "paroi"),
     "cylindre": ("diametre", "hauteur"),
     "tube": ("diametre", "epaisseur", "hauteur"),
     "sphere": ("diametre",),
@@ -54,7 +55,9 @@ CATEGORIES = ("structure", "electronique", "mecanique", "actionneur", "capteur",
 MAX_PIECES = 60
 
 # Noms tolerés pour les formes et les dimensions (les petits modeles varient).
-_SYNONYMES_FORME = {"box": "boite", "boîte": "boite", "cube": "boite", "parallelepipede": "boite",
+_SYNONYMES_FORME = {"boite_creuse": "boite_creuse", "boite creuse": "boite_creuse",
+                    "boitier": "boite_creuse", "boîtier": "boite_creuse", "coque": "boite_creuse",
+                    "box": "boite", "boîte": "boite", "cube": "boite", "parallelepipede": "boite",
                     "cylinder": "cylindre", "tube": "tube", "sphere": "sphere", "sphère": "sphere",
                     "cone": "cone", "cône": "cone", "boite": "boite", "cylindre": "cylindre",
                     "ellipsoide": "ellipsoide", "ellipsoïde": "ellipsoide", "ellipsoid": "ellipsoide",
@@ -93,7 +96,10 @@ Regles :
   "categorie" (structure, electronique, mecanique, actionneur, capteur, alimentation,
   connectique, interface), "forme", "dimensions", sa place, et si besoin "rotation", "trous".
 - Formes et dimensions (mm) :
-  boite {longueur (X), largeur (Y), hauteur (Z)} ; cylindre {diametre, hauteur} ;
+  boite {longueur (X), largeur (Y), hauteur (Z)} : PLEINE ;
+  boite_creuse {longueur, largeur, hauteur, paroi} : ouverte en haut, parois et fond de « paroi »
+  mm, pour tout boitier, coque ou bac ; ses "trous" deviennent des piliers de vissage ;
+  cylindre {diametre, hauteur} ;
   tube {diametre, epaisseur, hauteur} ; sphere {diametre} ;
   cone {diametre_bas, diametre_haut, hauteur} ; ellipsoide {longueur, largeur, hauteur}.
 - Visserie ISO (filetage helicoidal reel, pour toute vis, boulon, ecrou) :
@@ -102,6 +108,9 @@ Regles :
   "aucune" (tige filetee) ; ecrou {diametre, pas, epaisseur (facultatif)} ;
   rondelle {diametre_interieur, diametre_exterieur, epaisseur}. La tete d'une vis est en
   haut. Pas ISO : M3 0.5, M4 0.7, M5 0.8, M6 1, M8 1.25, M10 1.5, M12 1.75.
+  Une vis fixe des pieces : mets les memes "trous" dans chaque piece traversee, et declare
+  la vis "sur" la piece du dessus : Jarvis l'enfile dans le trou, tete en appui. Dans un
+  taraudage, le trou fait environ 0,8 d ; en passage, M3 = 3.4, M4 = 4.5, M5 = 5.5, M6 = 6.6.
 - PLACE LES PIECES PAR RELATION, Jarvis calcule les coordonnees :
   la premiere piece (corps, chassis, carte, fuselage) a "position": [0, 0, 0] ;
   chaque autre piece a "sur": {"piece": "<nom exact d'une piece PRECEDENTE>",
@@ -255,6 +264,8 @@ def valider(nomenclature):
                              f"Formes possibles : {', '.join(FORMES)}.")
         dims_brutes = {_SYNONYMES_DIM.get(str(k).lower(), str(k).lower()): v
                        for k, v in (p.get("dimensions") or {}).items()}
+        if forme == "boite_creuse":              # « epaisseur » designe ici la paroi
+            dims_brutes.setdefault("paroi", dims_brutes.get("epaisseur"))
         dims = {}
         for cle in FORMES[forme]:
             if cle not in dims_brutes:
@@ -268,11 +279,13 @@ def valider(nomenclature):
         _verifier_visserie(nom, forme, dims)
         if forme == "tube" and dims["epaisseur"] * 2 >= dims["diametre"]:
             raise ValueError(f"Piece « {nom} » : epaisseur trop grande pour le diametre du tube.")
+        if forme == "boite_creuse" and dims["paroi"] * 2 >= min(dims["longueur"], dims["largeur"]):
+            raise ValueError(f"Piece « {nom} » : paroi trop epaisse pour la boite.")
         if forme == "cone" and dims["diametre_bas"] <= 0 and dims["diametre_haut"] <= 0:
             raise ValueError(f"Piece « {nom} » : un cone a besoin d'au moins un diametre non nul.")
         trous = []
         for t in (p.get("trous") or [])[:40]:
-            if forme not in ("boite", "cylindre") or not isinstance(t, dict):
+            if forme not in ("boite", "boite_creuse", "cylindre") or not isinstance(t, dict):
                 continue
             trous.append({"diametre": _nombre(t.get("diametre"), f"Trou de « {nom} »", 0.1, 500),
                           "x": _nombre(t.get("x", 0), f"Trou de « {nom} » x", -3000, 3000),
@@ -416,7 +429,7 @@ def _verifier_visserie(nom, forme, d):
 def _encombrement(p):
     """(longueur X, largeur Y, hauteur Z) d'une piece non tournee."""
     d = p["dimensions"]
-    if p["forme"] == "boite":
+    if p["forme"] in ("boite", "boite_creuse"):
         return d["longueur"], d["largeur"], d["hauteur"]
     if p["forme"] == "sphere":
         return d["diametre"], d["diametre"], d["diametre"]
@@ -538,7 +551,10 @@ def _code_piece(p):
     """Lignes CadQuery construisant une piece (valeurs numeriques deja verifiees)."""
     d = p["dimensions"]
     f = p["forme"]
-    if f == "boite":
+    if f == "boite_creuse":
+        base = (f'cq.Workplane("XY").box({d["longueur"]!r}, {d["largeur"]!r}, {d["hauteur"]!r}, '
+                f'centered=(True, True, False)).faces(">Z").shell({-d["paroi"]!r})')
+    elif f == "boite":
         base = f'cq.Workplane("XY").box({d["longueur"]!r}, {d["largeur"]!r}, {d["hauteur"]!r}, centered=(True, True, False))'
     elif f == "cylindre":
         base = f'cq.Workplane("XY").circle({d["diametre"] / 2!r}).extrude({d["hauteur"]!r})'
@@ -562,7 +578,9 @@ def _code_piece(p):
         base = (f'cq.Workplane("XY").add(cq.Solid.makeCone({d["diametre_bas"] / 2!r}, '
                 f'{d["diametre_haut"] / 2!r}, {d["hauteur"]!r}))')
     lignes = [f"forme = {base}"]
-    if p["trous"]:
+    if f == "boite_creuse":
+        lignes += _code_piliers(p)
+    elif p["trous"]:
         points = [(t["x"], t["y"]) for t in p["trous"]]
         lignes += [
             "try:",
@@ -584,8 +602,95 @@ def _code_piece(p):
     x, y, z = p["position"]
     lignes.append(f"forme = forme.translate(({x!r}, {y!r}, {z!r}))")
     lignes.append(f'assemblage.append({{"nom": {p["nom"]!r}, "categorie": {p["categorie"]!r}, '
-                  f'"forme": forme}})')
+                  f'"forme": forme, "visserie": {p["forme"] in VISSERIE!r}}})')
     return lignes
+
+
+def _code_piliers(p):
+    """Un pilier plein par trou : on ne visse pas dans le vide d'un boitier. Le trou est
+    borgne, il s'arrete au fond, et le pilier ne depasse jamais des parois."""
+    if not p["trous"]:
+        return []
+    d = p["dimensions"]
+    trous = [(t["x"], t["y"], t["diametre"]) for t in p["trous"]]
+    return [
+        f"for x, y, diametre in {trous!r}:",
+        f'    pilier = cq.Workplane("XY").workplane(offset={d["paroi"]!r}).center(x, y)'
+        f'.circle(diametre / 2 + 1.5).extrude({d["hauteur"] - d["paroi"]!r})',
+        "    forme = forme.union(pilier)",
+        f'forme = forme.intersect(cq.Workplane("XY").box({d["longueur"]!r}, {d["largeur"]!r}, '
+        f'{d["hauteur"]!r}, centered=(True, True, False)))',
+        f"for x, y, diametre in {trous!r}:",
+        f'    forme = forme.cut(cq.Workplane("XY").workplane(offset={d["paroi"]!r}).center(x, y)'
+        f'.circle(diametre / 2).extrude({d["hauteur"]!r}))',
+    ]
+
+
+def _trous_monde(pieces):
+    """[(x, y, diametre, piece)] de tous les percages verticaux, en coordonnees absolues."""
+    return [(p["position"][0] + t["x"], p["position"][1] + t["y"], t["diametre"], p)
+            for p in pieces if p["forme"] not in VISSERIE and not any(p["rotation"])
+            for t in p["trous"]]
+
+
+def visser(nomenclature):
+    """Enfile chaque vis dans le trou le plus proche, tete en appui sur la piece du dessus.
+    Un modele pose les vis SUR une piece : elles flotteraient au-dessus du couvercle.
+    Renvoie (nomenclature, [descriptions])."""
+    pieces = [dict(p) for p in nomenclature["pieces"]]
+    trous, pris, ajustements = _trous_monde(pieces), set(), []
+    for v in pieces:
+        if v["forme"] != "vis" or any(v["rotation"]) or not v.get("sur"):
+            continue
+        x, y = v["position"][:2]
+        libres = [t for t in trous if (round(t[0], 1), round(t[1], 1)) not in pris]
+        if not libres:
+            continue
+        cible = min(libres, key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2)
+        pile = [t[3] for t in trous if abs(t[0] - cible[0]) < 0.5 and abs(t[1] - cible[1]) < 0.5]
+        ordre = [q["nom"] for q in pieces]
+        pile = [q for q in pile if ordre.index(q["nom"]) < ordre.index(v["nom"])]
+        if not pile:
+            continue
+        pris.add((round(cible[0], 1), round(cible[1], 1)))
+        appui = max(pile, key=lambda q: q["position"][2] + _encombrement(q)[2])
+        longueur = v["dimensions"]["longueur"]
+        v["sur"] = {"piece": appui["nom"], "cote": "dessus",
+                    "decalage": [round(cible[0] - appui["position"][0], 3),
+                                 round(cible[1] - appui["position"][1], 3), -longueur]}
+        ajustements.append(f"« {v['nom']} » enfilee dans le trou ({cible[0]:g}, {cible[1]:g}), "
+                           f"tete sur « {appui['nom']} »")
+    _resoudre_positions(pieces)
+    return dict(nomenclature, pieces=pieces), ajustements
+
+
+def controler(nomenclature):
+    """Defauts de montage, en clair : vis qui flotte, traverse de la matiere pleine ou ne
+    repose sur rien, pieces qui se chevauchent."""
+    pieces = nomenclature["pieces"]
+    solides = [p for p in pieces if p["forme"] not in VISSERIE and not any(p["rotation"])]
+    trous = _trous_monde(pieces)
+    defauts = []
+    for v in pieces:
+        if v["forme"] != "vis" or any(v["rotation"]):
+            continue
+        x, y, z = v["position"]
+        fin, d = z + v["dimensions"]["longueur"], v["dimensions"]["diametre"]
+        traverses = [q for q in solides if _rect(q)[0] <= x <= _rect(q)[1]
+                     and _rect(q)[2] <= y <= _rect(q)[3] and z < _rect(q)[5] and fin > _rect(q)[4]]
+        if not traverses:
+            defauts.append(f"« {v['nom']} » ne traverse aucune piece : elle flotte.")
+        for q in traverses:
+            if not any(t[3] is q and abs(t[0] - x) < 0.6 and abs(t[1] - y) < 0.6
+                       and t[2] >= 0.75 * d for t in trous):
+                defauts.append(f"« {v['nom']} » traverse « {q['nom']} » sans trou.")
+        if not any(abs(_rect(q)[5] - fin) < 0.06 for q in traverses):
+            defauts.append(f"La tete de « {v['nom']} » ne repose sur aucune piece.")
+    for i, a in enumerate(solides):
+        for b in solides[i + 1:]:
+            if _chevauche(_rect(a), _rect(b)):
+                defauts.append(f"« {a['nom']} » et « {b['nom']} » se chevauchent.")
+    return defauts
 
 
 def generer_script(nomenclature, ajustements=()):

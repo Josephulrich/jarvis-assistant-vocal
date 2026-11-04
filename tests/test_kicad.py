@@ -8,9 +8,10 @@ from core import kicad
 NE555 = {"titre": "NE555 astable", "composants": [
     {"ref": "U1", "symbole": "Timer:NE555P", "valeur": "NE555"},
     {"ref": "R1", "symbole": "Device:R", "valeur": "1k"}, {"ref": "R2", "symbole": "Device:R", "valeur": "68k"},
+    {"ref": "C3", "symbole": "Device:C", "valeur": "100nF"},
     {"ref": "C1", "symbole": "Device:C", "valeur": "10uF"}, {"ref": "C2", "symbole": "Device:C", "valeur": "10nF"},
     {"ref": "R3", "symbole": "Device:R", "valeur": "330"}, {"ref": "D1", "symbole": "Device:LED", "valeur": "Rouge"}],
-    "connexions": {"+9V": ["U1.VCC", "U1.RST", "R1.1"], "GND": ["U1.GND", "C1.2", "C2.2", "D1.K"],
+    "connexions": {"+9V": ["U1.VCC", "U1.RST", "R1.1", "C3.1"], "GND": ["U1.GND", "C1.2", "C2.2", "C3.2", "D1.K"],
                    "DIS": ["U1.DISCH", "R1.2", "R2.1"], "THR": ["U1.THRES", "U1.TRIG", "R2.2", "C1.1"],
                    "CTRL": ["U1.CONT", "C2.1"], "SORTIE": ["U1.OUT", "R3.1"], "LED_A": ["R3.2", "D1.A"]}}
 
@@ -59,6 +60,36 @@ class PontKicadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(kicad.ErreurKicad) as e:
             kicad.compiler(conception, d)
         self.assertNotIn("U1.TRIG", str(e.exception))
+
+    def test_composants_regroupes_autour_de_leur_circuit(self):
+        composants = {r: {"lib_id": lib, "broches": [{"numero": str(i), "nom": "", "unite": 0, "x": 0, "y": 0}
+                                                     for i in range(n)]}
+                      for r, lib, n in (("U1", "Timer:NE555P", 3), ("U2", "Regulator_Linear:LM7805", 3),
+                                        ("R1", "Device:R", 2), ("C1", "Device:C", 2))}
+        net_de = {("U1", "0", 0): "SORTIE", ("R1", "0", 0): "SORTIE", ("R1", "1", 0): "+5V",
+                  ("U2", "0", 0): "+5V", ("C1", "0", 0): "+5V", ("C1", "1", 0): "GND"}
+        blocs = kicad._blocs(composants, {}, net_de)
+        self.assertEqual(list(blocs)[0], "U2")              # l'alimentation d'abord
+        self.assertEqual(blocs["U1"], ["R1"])               # relie par un signal
+        self.assertEqual(blocs["U2"], ["C1"])               # relie par le rail
+
+    def test_ouvrir_lance_l_editeur_de_kicad(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(kicad, "reglage", lambda c, v=None: True if c == "kicad.ouvrir" else v), \
+                patch.object(kicad, "dossier_kicad", return_value=Path(d)), \
+                patch.object(kicad.subprocess, "Popen") as popen:
+            (Path(d) / "bin").mkdir()
+            (Path(d) / "bin" / "eeschema.exe").write_text("")
+            self.assertTrue(kicad.ouvrir("schema.kicad_sch"))
+        self.assertTrue(popen.call_args.args[0][0].endswith("eeschema.exe"))
+
+    def test_ouverture_desactivable(self):
+        from unittest.mock import patch
+        with patch.object(kicad, "reglage", lambda c, v=None: False), \
+                patch.object(kicad.subprocess, "Popen") as popen:
+            self.assertFalse(kicad.ouvrir("schema.kicad_sch"))
+        popen.assert_not_called()
 
     def test_atelier_calcule_exactement(self):
         atelier = kicad.AtelierKicad(tempfile.gettempdir())

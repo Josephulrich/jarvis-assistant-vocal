@@ -147,9 +147,26 @@ def _indexer():
     return _INDEX
 
 
+# Les bibliotheques KiCad sont en anglais : vocabulaire francais courant traduit.
+SYNONYMES = {
+    "transformateur": "transformer", "photoresistance": "r_photo", "photo-resistance": "r_photo",
+    "ldr": "r_photo", "polarise": "polarized", "polarisee": "polarized", "pont de diodes": "bridge", "redresseur": "bridge", "relais": "relay",
+    "fusible": "fuse", "condensateur": "capacitor", "resistance": "resistor", "interrupteur": "switch",
+    "bouton poussoir": "push", "bouton": "push", "moteur": "motor", "haut-parleur": "speaker",
+    "haut parleur": "speaker", "quartz": "crystal", "bobine": "inductor", "inductance": "inductor",
+    "pile": "battery", "batterie": "battery", "capteur": "sensor", "regulateur": "regulator",
+    "amplificateur operationnel": "opamp", "aop": "opamp", "ampli op": "opamp", "potentiometre": "potentiometer",
+    "thermistance": "thermistor", "triac": "triac", "thyristor": "thyristor", "optocoupleur": "optocoupler",
+    "afficheur": "display", "connecteur": "conn", "varistance": "varistor", "zener": "zener",
+}
+
+
 def chercher_symboles(requete, maximum=15):
     """Symboles dont le nom ou la description contient tous les mots de la requete."""
-    mots = [m for m in re.split(r"\s+", str(requete or "").lower()) if m]
+    requete = str(requete or "").lower()
+    for fr, en in sorted(SYNONYMES.items(), key=lambda kv: -len(kv[0])):
+        requete = re.sub(r"(?<![a-z])" + re.escape(fr) + r"(?![a-z])", en, requete)
+    mots = [m for m in re.split(r"\s+", requete) if m]
     if not mots:
         return []
     trouves = []
@@ -272,6 +289,23 @@ def revue_de_conception(composants, connexions, net_de, non_connectees):
         nets = {net_de.get((ref, p["numero"], p["unite"])) for p in comp["broches"]}
         if len({p["numero"] for p in comp["broches"]}) == 2 and len(nets) == 1 and None not in nets:
             problemes.append(f"{ref} a ses deux broches sur le meme net ({nets.pop()}) : il est court-circuite")
+    # Bon sens d'electronicien, au-dela de l'ERC :
+    nets_signal = [n for n in connexions if not _est_alimentation(str(n))]
+    deux_broches = all(len({p["numero"] for p in c["broches"]}) == 2 for c in composants.values())
+    if len(composants) >= 3 and deux_broches and not nets_signal:
+        problemes.append("tous les composants sont branches directement entre les rails "
+                         "d'alimentation : aucun noeud de signal, le circuit ne ferait rien")
+    for ref, comp in composants.items():
+        if any(m in comp["lib_id"] for m in ("Transistor_BJT:", "Transistor_FET:", "Device:Q_")):
+            par_net = {}
+            for p in comp["broches"]:
+                net = net_de.get((ref, p["numero"], p["unite"]))
+                if net is not None:
+                    par_net.setdefault(net, set()).add(p["nom"] or p["numero"])
+            for net, noms in par_net.items():
+                if len(noms) > 1:
+                    problemes.append(f"{ref} a les broches {', '.join(sorted(noms))} sur le meme net ({net}) : "
+                                     "un transistor ainsi branche ne commute rien")
     if oubliees:
         problemes.append("broches reliees a rien : " + ", ".join(oubliees)
                          + " (relie-les, ou liste-les dans non_connectees si c'est voulu)")
@@ -279,12 +313,97 @@ def revue_de_conception(composants, connexions, net_de, non_connectees):
         # un rail d'alimentation est relie par son symbole : une seule broche suffit
         if len(refs or []) < 2 and not _est_alimentation(str(net)):
             problemes.append(f"le net {net} n'a qu'une broche ({', '.join(map(str, refs or []))}) : il ne relie rien")
+    from core.revue_electrique import verifier
+    problemes += verifier(composants, net_de, non_connectees)
     if problemes:
         raise ErreurKicad("Revue de conception : " + " ; ".join(problemes) + ".")
 
 
 def _place(ix, iy, largeur, hauteur):
     return round(ix / GRILLE) * GRILLE, round(iy / GRILLE) * GRILLE
+
+
+def _nb_broches(comp):
+    return len({p["numero"] for p in comp["broches"]})
+
+
+def _blocs(composants, connexions, net_de):
+    """Blocs fonctionnels : chaque composant actif avec ce qui lui est relie, comme un
+    ingenieur regroupe un regulateur et ses condensateurs. Les alimentations d'abord."""
+    from core.revue_electrique import est_masse, est_positif, tension
+
+    def nets(ref):
+        return {net_de.get((ref, p["numero"], p["unite"])) for p in composants[ref]["broches"]} - {None}
+
+    def rail(net):
+        return est_masse(net) or est_positif(net) or tension(net) is not None
+
+    actifs = [r for r in composants if _nb_broches(composants[r]) > 2]
+    actifs.sort(key=lambda r: ("Regulator" not in composants[r]["lib_id"],
+                               not composants[r]["lib_id"].startswith("Connector"), r))
+    blocs = {r: [] for r in actifs} or {"": []}
+    rattaches = {}
+    restants = [r for r in composants if r not in actifs]
+    for signal_seul in (True, False):          # d'abord les signaux, puis les rails (decouplage)
+        change = True
+        while change:
+            change = False
+            for ref in list(restants):
+                voisins = {n for n in nets(ref) if not (signal_seul and rail(n))}
+                cible = next((a for a in blocs if a and voisins & nets(a)), None) or next(
+                    (rattaches[q] for q in rattaches if voisins & nets(q)), None)
+                if cible:
+                    blocs[cible].append(ref)
+                    rattaches[ref] = cible
+                    restants.remove(ref)
+                    change = True
+    if restants:
+        blocs.setdefault("", []).extend(restants)
+    return blocs
+
+
+def _emprise(comp, u):
+    """(demi-largeur, demi-hauteur) d'un symbole, broches, talons et etiquettes compris."""
+    pins = [p for p in comp["broches"] if p["unite"] in (0, u)]
+    grand = _nb_broches(comp) > 2
+    return (max([abs(p["x"]) for p in pins] + [2.54]) + (TALON + 12.7 if grand else 10.16),
+            max([abs(p["y"]) for p in pins] + [2.54]) + TALON + (5.08 if grand else 10.16))
+
+
+def _placer_blocs(composants, connexions, net_de):
+    """Range les blocs en lignes sur la feuille : l'actif, ses composants en dessous.
+    Renvoie (positions, y de la derniere ligne, sa hauteur)."""
+    largeur_page, bx, by, haut_ligne = 262.0, 25.4, 30.48, 0.0
+    positions = {}
+    for chef, membres in _blocs(composants, connexions, net_de).items():
+        pieces = []                            # (ref, unite, demi_l, demi_h)
+        for ref in ([chef] if chef else []) + membres:
+            pins = composants[ref]["broches"]
+            for u in sorted({p["unite"] for p in pins if p["unite"] > 0}) or [1]:
+                pieces.append((ref, u, *_emprise(composants[ref], u)))
+        tete = pieces[:1] if chef else []
+        corps = pieces[len(tete):]
+        colonnes = max(2, min(4, round(len(corps) ** 0.5 + 0.5)))
+        largeur_corps = sum(2 * p[2] for p in corps[:colonnes])
+        largeur = max(largeur_corps, 2 * tete[0][2] if tete else 0)
+        rangs = [corps[i:i + colonnes] for i in range(0, len(corps), colonnes)]
+        hauteur = (2 * tete[0][3] if tete else 0) + sum(2 * max(p[3] for p in rang) for rang in rangs)
+        if bx + largeur > largeur_page and bx > 25.4:
+            bx, by, haut_ligne = 25.4, by + haut_ligne + 7.62, 0.0
+        cy = by
+        if tete:
+            ref, u, dl, dh = tete[0]
+            positions[(ref, u)] = _place(bx + largeur / 2, cy + dh, 0, 0)
+            cy += 2 * dh
+        for rang in rangs:
+            cx, dh_rang = bx, max(p[3] for p in rang)
+            for ref, u, dl, _dh in rang:
+                positions[(ref, u)] = _place(cx + dl, cy + dh_rang, 0, 0)
+                cx += 2 * dl
+            cy += 2 * dh_rang
+        bx += largeur + 7.62
+        haut_ligne = max(haut_ligne, hauteur)
+    return positions, by, haut_ligne
 
 
 def compiler(conception, dossier):
@@ -321,26 +440,7 @@ def compiler(conception, dossier):
 
     racine = _uuid()
     elements, libs = [], {}
-    # Placement : circuits integres en haut, composants a 2 broches en grille dessous.
-    gros = [r for r in composants if len({p["numero"] for p in composants[r]["broches"]}) > 2]
-    petits = [r for r in composants if r not in gros]
-    x, y, ligne = 25.4, 30.48, 0.0
-    positions = {}
-    for ref in gros + petits:
-        pins = composants[ref]["broches"]
-        unites = sorted({p["unite"] for p in pins if p["unite"] > 0}) or [1]
-        for u in unites:
-            pu = [p for p in pins if p["unite"] in (0, u)]
-            # place pour les broches, les talons et les etiquettes de net (plus serre pour
-            # les composants a 2 broches, dont les etiquettes sont au-dessus et en dessous)
-            gros_comp = len({p["numero"] for p in pins}) > 2
-            demi_l = max([abs(p["x"]) for p in pu] + [2.54]) + (TALON + 10.16 if gros_comp else 7.62)
-            demi_h = max([abs(p["y"]) for p in pu] + [2.54]) + TALON + (5.08 if gros_comp else 3.81)
-            if x + 2 * demi_l > 200 or (petits and ref == petits[0] and gros and u == unites[0]):
-                x, y, ligne = 25.4, y + ligne, 0.0
-            positions[(ref, u)] = _place(x + demi_l, y + demi_h, 0, 0)
-            x += 2 * demi_l
-            ligne = max(ligne, 2 * demi_h)
+    positions, y, ligne = _placer_blocs(composants, connexions, net_de)
     if y + ligne > 190:
         papier = "A3" if y + ligne < 280 else "A2"
     else:
@@ -501,6 +601,17 @@ def exporter_svg(chemin, dossier, cadre=None):
 DOSSIER_SORTIE = RACINE / "output" / "kicad"
 
 
+def ouvrir(chemin):
+    """Ouvre le schema dans l'editeur de KiCad, au premier plan. Renvoie False si impossible."""
+    if not reglage("kicad.ouvrir", True) or not dossier_kicad():
+        return False
+    editeur = dossier_kicad() / "bin" / "eeschema.exe"
+    if not editeur.is_file():
+        return False
+    subprocess.Popen([str(editeur), str(chemin)], close_fds=True)
+    return True
+
+
 def resume_vocal(dernier):
     """Compte rendu fidele (lu a voix haute) : titre, valeurs et calculs reels, jamais ceux
     qu'un modele aurait recites de memoire."""
@@ -571,7 +682,9 @@ class AtelierKicad:
                 res = calcul_exact(str(arguments.get("expression", "")), str(arguments.get("unite", "") or ""))
                 return f"Resultat exact : {res['texte']}"
             if nom == "broches_symbole":
-                lignes = [f"{p['numero']} = {p['nom']} ({p['type']}, unite {p['unite'] or 'commune'})"
+                # broche sans nom (alternatif d'un pont de diodes, borne d'une resistance) : « ~ »
+                lignes = [f"{p['numero']} = {p['nom'] if p['nom'] not in ('', '~') else '~ (sans nom : alternatif ou borne passive)'}"
+                          f" ({p['type']}, unite {p['unite'] or 'commune'})"
                           for p in broches(str(arguments.get("symbole", "")))]
                 return "\n".join(dict.fromkeys(lignes))
             if nom == "compiler_schema":
@@ -584,7 +697,8 @@ class AtelierKicad:
                 valeurs = ", ".join(f"{c['ref']} = {c.get('valeur') or c['symbole'].split(':')[1]}"
                                     for c in conception.get("composants", []))
                 self.dernier = {"schema": chemin, "svg": svg, "erreurs": erreurs, "infos": infos,
-                                "valeurs": valeurs, "titre": conception.get("titre", ""), "calculs": []}
+                                "valeurs": valeurs, "titre": conception.get("titre", ""), "calculs": [],
+                                "conception": conception}
                 if erreurs:
                     return (f"Schema ecrit mais l'ERC de KiCad signale {len(erreurs)} erreur(s) a corriger :\n- "
                             + "\n- ".join(erreurs[:12]))

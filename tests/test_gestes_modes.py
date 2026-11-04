@@ -9,6 +9,11 @@ import unittest
 import math
 
 
+_FAUX = ("cv2", "requests", "mediapipe", "mediapipe.tasks", "mediapipe.tasks.python",
+         "mediapipe.tasks.python.vision")
+_ORIGINAUX = {nom: sys.modules.get(nom) for nom in _FAUX}
+
+
 def _module(nom):
     module = types.ModuleType(nom)
     sys.modules[nom] = module
@@ -40,6 +45,14 @@ from gestes.tracker import (  # noqa: E402
     pose,
     ratio_ouverture_pouce,
 )
+
+# Les faux modules ne servent qu'a cet import : un faux « requests » laisse en place
+# faisait echouer les tests suivants (Gmail, Spotify).
+for _nom, _original in _ORIGINAUX.items():
+    if _original is None:
+        sys.modules.pop(_nom, None)
+    else:
+        sys.modules[_nom] = _original
 
 
 def _main(doigts=0, pouce=False, x=0.5, y=0.5):

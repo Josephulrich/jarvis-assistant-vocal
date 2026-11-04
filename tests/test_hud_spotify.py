@@ -61,7 +61,7 @@ class HudSpotifyTests(unittest.TestCase):
                                "volume_percent": 42},
                     "context": {"uri": "spotify:playlist:playlist-1"},
                 }), \
-                patch("tools.spotify.requests.get", return_value=reponse):
+                patch("tools.spotify._h", return_value={}),                 patch("tools.spotify.requests.get", return_value=reponse):
             etat = spotify.etat_hud_spotify()
 
         self.assertTrue(etat["configure"])

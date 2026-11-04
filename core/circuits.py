@@ -59,8 +59,9 @@ def ne555_astable(frequence=1.0, vcc=9.0, charge="led", couleur_led="rouge"):
         {"ref": "R2", "symbole": "Device:R", "valeur": _ohms(r2)},
         {"ref": "C1", "symbole": "Device:C_Polarized" if c >= 1e-6 else "Device:C", "valeur": _farads(c)},
         {"ref": "C2", "symbole": "Device:C", "valeur": "10nF"},
+        {"ref": "C3", "symbole": "Device:C", "valeur": "100nF"},          # decouplage
     ]
-    connexions = {rail: ["U1.VCC", "U1.RST", "R1.1"], "GND": ["U1.GND", "C1.2", "C2.2"],
+    connexions = {rail: ["U1.VCC", "U1.RST", "R1.1", "C3.1"], "GND": ["U1.GND", "C1.2", "C2.2", "C3.2"],
                   "DIS": ["U1.DISCH", "R1.2", "R2.1"], "SEUIL": ["U1.THRES", "U1.TRIG", "R2.2", "C1.1"],
                   "CTRL": ["U1.CONT", "C2.1"]}
     details = [f"f = 1,44 / ((R1 + 2 R2) C1) = {formater_nombre(f)} Hz",
@@ -98,12 +99,13 @@ def ne555_monostable(duree=1.0, vcc=9.0, charge="led"):
         {"ref": "R1", "symbole": "Device:R", "valeur": _ohms(r1)},
         {"ref": "C1", "symbole": "Device:C_Polarized" if c >= 1e-6 else "Device:C", "valeur": _farads(c)},
         {"ref": "C2", "symbole": "Device:C", "valeur": "10nF"},
+        {"ref": "C3", "symbole": "Device:C", "valeur": "100nF"},          # decouplage
         {"ref": "R2", "symbole": "Device:R", "valeur": "10k"},
         {"ref": "SW1", "symbole": "Switch:SW_Push", "valeur": "Depart"},
         {"ref": "R3", "symbole": "Device:R", "valeur": _ohms(r3)},
         {"ref": "D1", "symbole": "Device:LED", "valeur": "LED"}],
-        "connexions": {rail: ["U1.VCC", "U1.RST", "R1.1", "R2.1"],
-                       "GND": ["U1.GND", "C1.2", "C2.2", "SW1.2", "D1.K"],
+        "connexions": {rail: ["U1.VCC", "U1.RST", "R1.1", "R2.1", "C3.1"],
+                       "GND": ["U1.GND", "C1.2", "C2.2", "C3.2", "SW1.2", "D1.K"],
                        "SEUIL": ["U1.THRES", "U1.DISCH", "R1.2", "C1.1"], "DECL": ["U1.TRIG", "R2.2", "SW1.1"],
                        "CTRL": ["U1.CONT", "C2.1"], "SORTIE": ["U1.OUT", "R3.1"], "LED_A": ["R3.2", "D1.A"]}}
     return conception, [f"T = 1,1 R1 C1 = {formater_nombre(t)} s", f"LED limitee par R3 = {formater_ohms(r3)}"]

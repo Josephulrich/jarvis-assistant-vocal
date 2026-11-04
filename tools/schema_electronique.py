@@ -491,7 +491,17 @@ METHODE_KICAD = """Tu concois un schema electronique dans KiCad.
    MCU...), trouve son symbole avec chercher_symbole puis lis ses broches avec
    broches_symbole : n'invente JAMAIS un nom de symbole ni de broche. Symboles courants :
    Device:R, Device:C, Device:C_Polarized, Device:L, Device:LED, Device:D, Device:Q_NPN_BCE,
-   Device:Battery, Switch:SW_Push, Connector:Conn_01x02_Pin.
+   Device:Battery, Device:C_Polarized, Device:R_Photo (LDR), Device:R_Potentiometer,
+   Device:Transformer_1P_1S, Device:D_Bridge_+-AA, Device:Fuse, Device:Q_NMOS_GDS,
+   Switch:SW_Push, Connector:Conn_01x02_Pin (entree secteur ou bornier),
+   Relay:JQC-3FF-005-1H (relais 5 V : bobine A1 et A2, contacts 13 et 14 ; s'ils ne pilotent
+   rien sur ce schema, mets-les dans non_connectees).
+   Polarites : ecris les broches par leur NOM, jamais de tete par numero. Une LED et une
+   diode : D1.A (anode) et D1.K (cathode) ; le courant va de A vers K, donc l'anode vers le +.
+   Une diode de roue libre : K au + de la bobine, A au transistor. Un condensateur polarise :
+   broche 1 = +. Sur un microcontroleur, ne laisse jamais EN, RST ou NRST en l'air : tirage
+   au + par 10 kohms. Chaque circuit integre a son 100 nF de decouplage ; un bus 1-Wire ou
+   I2C a ses resistances de tirage ; une sortie de MCU pilote une base par une resistance.
 2. Calcule chaque valeur avec l'outil calculer, jamais de tete (555 astable :
    f = 1,44 / ((R1 + 2 R2) C) ; resistance de LED : R = (Vcc - Vled) / I). Choisis des
    valeurs normalisees E12/E24, puis VERIFIE avec calculer que la grandeur obtenue (frequence,
@@ -506,6 +516,32 @@ METHODE_KICAD = """Tu concois un schema electronique dans KiCad.
    corrige-les TOUS et rappelle compiler_schema, jusqu'a « OK ».
 5. Compte rendu : fonction du circuit, valeurs cles avec la grandeur obtenue (ex. 1,02 Hz),
    hypotheses."""
+
+
+# Composants explicitement demandes -> motif attendu dans les symboles du schema final.
+_EXIGENCES = (
+    (r"\bldr\b|photo ?resistance|photoresistor", "R_Photo", "une LDR (Device:R_Photo)"),
+    (r"transfo", "Transformer", "un transformateur"),
+    (r"pont de diodes|redresseur|bridge", "D_Bridge", "un pont de diodes"),
+    (r"fusible|\bfuse\b", "Fuse", "un fusible"),
+    (r"\bled\b|diode electroluminescente", "LED", "une LED"),
+    (r"transistor|\bnpn\b|\bpnp\b|mosfet", "Q_|Transistor_", "un transistor"),
+    (r"relais|\brelay\b", "Relay", "un relais"),
+    (r"potentiometre|potentiometer", "Potentiometer", "un potentiometre"),
+    (r"thermistance|\bntc\b|\bctn\b", "Thermistor", "une thermistance"),
+    (r"buzzer|vibreur", "Buzzer", "un buzzer"),
+    (r"\b78(05|09|12|15)\b", "78", "le regulateur 78xx demande"),
+    (r"\b555\b", "555", "un NE555"),
+)
+
+
+def exigences_manquantes(demande, conception):
+    """Composants demandes explicitement mais absents du schema produit."""
+    texte = sans_accents(str(demande or "").lower())
+    symboles = " ".join(str(c.get("symbole", "")) + " " + str(c.get("valeur", ""))
+                        for c in (conception or {}).get("composants", []))
+    return [libelle for motif, attendu, libelle in _EXIGENCES
+            if re.search(motif, texte) and not re.search(attendu, symboles, re.I)]
 
 
 def _kicad_possible():
@@ -526,6 +562,44 @@ def _svg_produit(journal):
     return None
 
 
+def _livrable_conforme(atelier, description):
+    """True si le schema existe, sans erreur, et contient ce qui est demande ; sinon la raison."""
+    dernier = atelier.dernier
+    if not dernier:
+        return "Aucun schema n'a encore ete produit."
+    if dernier.get("erreurs"):
+        return "Le dernier schema a encore des erreurs ERC."
+    manque = exigences_manquantes(description, dernier.get("conception"))
+    if manque:
+        return ("Le schema ne contient pas tout ce qui est demande : il manque "
+                + ", ".join(manque) + ". Fais une conception libre qui les inclut.")
+    # Relecture fonctionnelle obligatoire, une fois par version (l'ERC ne voit pas un
+    # fusible en parallele, un pont alimente par ses bornes continues, une logique inversee).
+    version = id(dernier)
+    if getattr(atelier, "relu", None) != version and not dernier.get("calculs"):
+        atelier.relu = version
+        return RELECTURE
+    return True
+
+
+RELECTURE = (
+    "RELECTURE D'INGENIEUR avant livraison. Reprends ta conception net par net et verifie, en "
+    "suivant le chemin du courant : (1) le role de chaque composant et s'il est bien en serie ou "
+    "en parallele (un fusible ou un interrupteur est EN SERIE avec ce qu'il protege ou coupe, "
+    "jamais entre les deux fils de l'alimentation) ; (2) les polarites : anode et cathode des "
+    "LED et diodes, + et - des condensateurs polarises ; (3) un pont de diodes recoit "
+    "l'alternatif sur ses deux bornes ~ et rend le continu par + et - ; (4) le comportement "
+    "demande (ex. la LED s'allume-t-elle bien dans le NOIR et non en plein jour ? fais le "
+    "raisonnement pour les deux cas) ; (5) aucun composant inutile ou en l'air. S'il y a la "
+    "moindre erreur, corrige et rappelle compiler_schema ; sinon reponds en commencant par "
+    "« CONFORME » et explique le fonctionnement en deux phrases.")
+
+
+_ETAPES_KICAD = {"chercher_symbole": "Recherche des composants", "broches_symbole": "Lecture des broches",
+                 "calculer": "Calcul des valeurs", "compiler_schema": "Dessin et controle electrique",
+                 "appliquer_montage": "Montage verifie et controle electrique"}
+
+
 def _produire_kicad(demande, description):
     """Conception par KiCad. Renvoie la phrase pour Jarvis, ou None pour passer au secours."""
     from core import agent_ingenieur, kicad
@@ -535,11 +609,13 @@ def _produire_kicad(demande, description):
         ouvrir_vue()
 
     def notifier(etape, outil):
-        _maj(tentative=etape, message=f"KiCad : {outil.replace('_', ' ')} (etape {etape})")
+        _maj(tentative=etape, message=f"{_ETAPES_KICAD.get(outil, 'Conception')} (etape {etape})")
 
     atelier = kicad.AtelierKicad()
     try:
-        resultat = agent_ingenieur.resoudre(demande, atelier, methode=METHODE_KICAD, notifier=notifier)
+        resultat = agent_ingenieur.resoudre(
+            demande, atelier, methode=METHODE_KICAD, notifier=notifier,
+            livrable=lambda: _livrable_conforme(atelier, description))
     except Exception as e:
         LOG.warning("schema: voie KiCad indisponible (%s)", e)
         return None
@@ -558,11 +634,13 @@ def _produire_kicad(demande, description):
                   + (f" ({len(erreurs)} point(s) ERC a revoir)" if erreurs else " (ERC : 0 erreur)")))
     LOG.info("schema: KiCad -> %s", cible)
     _afficher(cible)
+    dans_kicad = kicad.ouvrir(svg.with_suffix(".kicad_sch"))      # en dernier : au premier plan
     # Compte rendu construit sur les faits (valeurs et calculs reels du schema produit) :
     # le texte libre du modele peut reciter de fausses valeurs.
     compte_rendu = kicad.resume_vocal(atelier.dernier) or re.sub(r"[*_`#]+", "", resultat["texte"]).strip()
     verdict = "verifie par KiCad sans erreur" if not erreurs else f"avec {len(erreurs)} point(s) a revoir"
-    return (f"Schema concu dans KiCad, {verdict}, et affiche. " + compte_rendu)[:900]
+    ou = "ouvert dans KiCad" if dans_kicad else "affiche"
+    return (f"Schema concu dans KiCad, {verdict}, et {ou}. " + compte_rendu)[:900]
 
 
 def _produire(demande, description, modification=False):

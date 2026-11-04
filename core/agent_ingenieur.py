@@ -64,40 +64,69 @@ def disponible():
         return False
 
 
-def _chat(messages, outils):
+def _chat(messages, outils, nom_modele=None):
     import requests
+    from core.llm import couches_gpu
+    meme_modele = (nom_modele or modele()) == str(reglage("ollama.modele", "") or "")
     hote = adresse_locale(reglage("ollama.hote", OLLAMA_DEFAUT))
     r = requests.post(f"{hote}/api/chat", timeout=int(reglage("agent.delai_appel", 600)), json={
-        "model": modele(), "messages": messages, "tools": outils, "stream": False,
+        "model": nom_modele or modele(), "messages": messages, "tools": outils, "stream": False,
         "think": str(reglage("agent.raisonnement", "low")),
         "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
         # 4 096 jetons par defaut : trop court pour les outils + la methode + les resultats
-        "options": {"temperature": 0.2, "num_ctx": int(reglage("agent.contexte", 16384))}})
+        "options": {"temperature": 0.2, "num_ctx": int(reglage("agent.contexte", 16384)),
+                    **(couches_gpu() if meme_modele else {})}})
     donnees = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code != 200 or donnees.get("error"):
         raise RuntimeError(donnees.get("error") or f"HTTP {r.status_code}")
     return donnees.get("message") or {}
 
 
-def resoudre(objectif, serveur, methode="", outils_autorises=None, etapes_max=None, notifier=None):
+def resoudre(objectif, serveur, methode="", outils_autorises=None, etapes_max=None, notifier=None,
+             livrable=None):
     """Fait travailler le grand modele avec les outils du serveur MCP jusqu'au livrable.
 
+    livrable : fonction qui dit si le livrable existe ; tant qu'il manque, l'agent qui
+    voudrait s'arreter est relance (deux fois au plus) au lieu de rendre un vide.
     Renvoie {"ok", "texte", "journal": [(outil, arguments, extrait du resultat)]}."""
+    relances = 0
     etapes_max = int(etapes_max or reglage("agent.etapes_max", 30))
     outils = serveur.outils(outils_autorises)
     messages = [{"role": "system", "content": _REGLES + ("\n\nMETHODE :\n" + methode if methode else "")},
                 {"role": "user", "content": objectif}]
     journal = []
     debut = time.monotonic()
+    actuel = modele()
     for etape in range(1, etapes_max + 1):
-        try:
-            msg = _chat(messages, outils)
-        except Exception as e:
-            LOG.warning("agent: modele %s indisponible (%s)", modele(), e)
-            return {"ok": False, "texte": f"Le grand modele ({modele()}) ne repond pas : {e}", "journal": journal}
+        msg = None
+        for essai in range(3):
+            try:
+                msg = _chat(messages, outils, actuel)
+                break
+            except Exception as e:
+                # erreur passagere (serveur 500, reseau) : on reessaie, puis repli local
+                LOG.warning("agent: modele %s en echec (%s), essai %d", actuel, e, essai + 1)
+                secours = str(reglage("agent.modele_secours", MODELE_DEFAUT) or MODELE_DEFAUT)
+                if essai == 1 and secours != actuel:
+                    LOG.warning("agent: repli sur le modele local %s", secours)
+                    actuel = secours
+                else:
+                    time.sleep(2)
+        if msg is None:
+            return {"ok": False, "texte": f"Le modele ({actuel}) ne repond pas.", "journal": journal}
         appels = msg.get("tool_calls") or []
         messages.append({"role": "assistant", "content": msg.get("content") or "",
                          **({"tool_calls": appels} if appels else {})})
+        etat = livrable() if (not appels and livrable is not None) else True
+        if etat is not True and relances < 3 and etape < etapes_max:
+            relances += 1
+            LOG.info("agent: arret sans livrable conforme, relance %d (%s)", relances, etat)
+            messages.append({"role": "user", "content": (
+                (etat if isinstance(etat, str) else "Le livrable n'existe pas encore.")
+                + " Appelle l'outil qui le produit (compiler_schema, ou appliquer_montage s'il "
+                "contient tout ce qui est demande) avec une conception complete, puis corrige "
+                "jusqu'a « OK ». Continue maintenant.")})
+            continue
         if not appels:
             texte = (msg.get("content") or "").strip()
             LOG.info("agent: termine en %d etapes, %.0f s", etape, time.monotonic() - debut)

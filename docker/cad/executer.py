@@ -5,6 +5,7 @@ le dossier de travail /work contient piece.py (le script).
 
     python /app/executer.py apercu            -> /work/apercu.stl (+ apercu_N.stl) + infos.json
     python /app/executer.py export step [stl] -> /work/piece.step (puis piece.stl...)
+    python /app/executer.py plan              -> /work/plan.json (vues projetees du plan cote)
     python /app/executer.py importer          -> /work/source.step | .iges | .brep (fichier de
                                                  l'utilisateur) -> apercu par piece + infos.json
 
@@ -104,11 +105,96 @@ def _boite(forme):
         from OCP.Bnd import Bnd_Box
         from OCP.BRepBndLib import BRepBndLib
         boite = Bnd_Box()
-        BRepBndLib.AddOptimal_s(forme.wrapped, boite, True, False)
+        boite.SetGap(0.0)                    # et pas le maillage : 10,2 mm mesures pour 10
+        BRepBndLib.AddOptimal_s(forme.wrapped, boite, False, False)
         b = cq.BoundBox(boite)
     except Exception:
         b = forme.BoundingBox()
-    return b, [round(b.xlen, 1), round(b.ylen, 1), round(b.zlen, 1)]
+    return b, [round(b.xlen, 2), round(b.ylen, 2), round(b.zlen, 2)]
+
+
+def percages(forme, limite_faces=1500):
+    """Trous cylindriques mesures sur le solide : [{diametre, x, y, z, axe}]. Une surface
+    cylindrique dont la matiere est a l'exterieur est un trou ; un conge n'en est pas un."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    if len(forme.Faces()) > limite_faces:           # filetages : mesure hors de portee
+        return None
+    trouves = {}
+    for face in forme.Faces():
+        if face.geomType() != "CYLINDER":
+            continue
+        surface = BRepAdaptor_Surface(face.wrapped)
+        cylindre = surface.Cylinder()
+        u = (surface.FirstUParameter() + surface.LastUParameter()) / 2
+        v = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+        point = surface.Value(u, v)
+        axe, origine = cylindre.Axis().Direction(), cylindre.Location()
+        vers_point = cq.Vector(point.X() - origine.X(), point.Y() - origine.Y(), point.Z() - origine.Z())
+        direction = cq.Vector(axe.X(), axe.Y(), axe.Z())
+        radial = vers_point - direction * vers_point.dot(direction)
+        pied = cq.Vector(point.X(), point.Y(), point.Z()) - radial
+        if face.normalAt(cq.Vector(point.X(), point.Y(), point.Z())).dot(radial) >= 0:
+            continue                                # surface convexe : exterieur, pas un trou
+        nom_axe = max(zip("XYZ", (abs(axe.X()), abs(axe.Y()), abs(axe.Z()))), key=lambda c: c[1])[0]
+        bas = pied - direction * pied.dot(direction)  # position sur le plan normal a l'axe
+        cle = (nom_axe, round(cylindre.Radius(), 3), round(bas.x, 2), round(bas.y, 2), round(bas.z, 2))
+        trouves.setdefault(cle, {"diametre": round(2 * cylindre.Radius(), 3), "axe": nom_axe,
+                                 "x": round(bas.x, 2), "y": round(bas.y, 2), "z": round(bas.z, 2)})
+    return list(trouves.values())
+
+
+VUES = {"face": ((0, -1, 0), (1, 0, 0)), "dessus": ((0, 0, 1), (1, 0, 0)),
+        "droite": ((1, 0, 0), (0, 1, 0)), "iso": ((1, -1, 1), (1, 1, 0))}
+
+
+def _polylignes(compose):
+    from OCP.BRepLib import BRepLib
+    if compose is None or compose.IsNull():
+        return []
+    BRepLib.BuildCurves3d_s(compose)
+    lignes = []
+    for arete in cq.Shape.cast(compose).Edges():
+        pas = 1 if arete.geomType() == "LINE" else max(16, min(96, int(arete.Length() / 2)))
+        points = [arete.positionAt(i / pas) for i in range(pas + 1)]
+        lignes.append([[round(p.x, 3), round(p.y, 3)] for p in points])
+    return lignes
+
+
+def projeter(forme, direction, axe_x):
+    """Vraie projection du solide, lignes visibles et cachees (algorithme HLR)."""
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+    from OCP.HLRAlgo import HLRAlgo_Projector
+    from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+    algo = HLRBRep_Algo()
+    algo.Add(forme.wrapped)
+    algo.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*direction), gp_Dir(*axe_x))))
+    algo.Update()
+    algo.Hide()
+    formes = HLRBRep_HLRToShape(algo)
+    return {"visibles": _polylignes(formes.VCompound()) + _polylignes(formes.OutLineVCompound())
+            + _polylignes(formes.Rg1LineVCompound()),
+            "cachees": _polylignes(formes.HCompound()) + _polylignes(formes.OutLineHCompound())}
+
+
+def plan(pieces, espace):
+    """/work/plan.json : les vues du plan cote. La visserie a filet helicoidal est trop
+    lourde a projeter (plus de 3 min) et se lit a la nomenclature : elle est laissee de
+    cote et signalee sur le plan."""
+    visserie = {p.get("nom") for p in espace.get("assemblage") or [] if p.get("visserie")}
+    omises = [n for n, _, f in pieces if n in visserie or len(f.Faces()) > 600]
+    gardees = [f for n, _, f in pieces if n not in omises]
+    if not gardees:
+        erreur(3, "Piece trop detaillee pour un plan (filetage complet).")
+    ensemble = cq.Compound.makeCompound(gardees)
+    b, dims = _boite(cq.Compound.makeCompound([f for _, _, f in pieces]))
+    trous = percages(ensemble)
+    for trou in trous or []:                        # origine du plan : le coin bas de la piece
+        trou.update(x=round(trou["x"] - b.xmin, 2) if trou["axe"] != "X" else 0.0,
+                    y=round(trou["y"] - b.ymin, 2) if trou["axe"] != "Y" else 0.0,
+                    z=round(trou["z"] - b.zmin, 2) if trou["axe"] != "Z" else 0.0)
+    donnees = {"vues": {nom: projeter(ensemble, *vue) for nom, vue in VUES.items()},
+               "dimensions": dims, "percages": trous or [], "omises": omises}
+    (TRAVAIL / "plan.json").write_text(json.dumps(donnees), encoding="utf-8")
 
 
 def apercu(pieces, avertissements, tolerance=0.05):
@@ -125,11 +211,12 @@ def apercu(pieces, avertissements, tolerance=0.05):
                         "centre": [round(b.center.x, 2), round(b.center.y, 2), round(b.center.z, 2)]})
     _, dims = _boite(ensemble)
     infos = {
-        # Au dixieme : la boite englobante d'OpenCascade garde une marge de ~0,01 mm.
+        # Au centieme, sans la marge par defaut de la boite englobante d'OpenCascade.
         "dimensions": dims,
         "volume": round(sum(f.Volume() for _, _, f in pieces), 1),
         "solides": sum(len(f.Solids()) for _, _, f in pieces),
         "faces": sum(len(f.Faces()) for _, _, f in pieces),
+        "percages": percages(ensemble),
         "pieces": details,
         "avertissements": [str(a)[:160] for a in avertissements][:20],
     }
@@ -291,6 +378,8 @@ def main():
     pieces = lire_pieces(espace)
     if mode == "apercu":
         apercu(pieces, espace.get("avertissements") or [])
+    elif mode == "plan":
+        plan(pieces, espace)
     elif mode == "export":
         formats = sys.argv[2:] or ["step"]
         if "assemblage" in espace:

@@ -111,7 +111,8 @@ class SelectionDomainesTests(unittest.TestCase):
         self.assertIsNone(modules_pour_phrase("Tu peux regarder ça pour moi ?"))
         self.assertEqual(modules_pour_phrase("Je suis fatiguée ce soir"), set())
 
-    def test_colis_routes_directement_vers_le_suivi(self):
+    @patch("core.modules.groupes_actifs", return_value={"admin"})    # colis : module optionnel
+    def test_colis_routes_directement_vers_le_suivi(self, _groupes):
         for phrase in ("Je veux suivre juste mes colis, tout mes colis.",
                        "Où en sont mes colis ?", "Ma commande arrive quand ?",
                        "J'ai des livraisons aujourd'hui ? mes livraisons"):

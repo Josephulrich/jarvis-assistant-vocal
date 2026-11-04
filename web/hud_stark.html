@@ -174,6 +174,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .barre button { width: 24px; height: 22px; display: grid; place-items: center; cursor: pointer; color: var(--bleu-vif); background: transparent; border: 1px solid var(--trait-vif); font: 700 12px var(--f-mono); }
 .barre button:hover { color: var(--fond); background: var(--bleu); }
 .fenetre.reduite { height: auto !important; }
+.fenetre.reduite .poignee { display: none; }
+.fenetre.agrandie { left: 8px !important; top: 8px !important; width: calc(100vw - 16px) !important; height: calc(100vh - 16px) !important; }
+.fenetre.agrandie .poignee { display: none; }
+.poignee { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; z-index: 2; background: linear-gradient(135deg, transparent 50%, var(--bleu-vif) 50%, var(--bleu-vif) 58%, transparent 58%, transparent 70%, var(--bleu-vif) 70%, var(--bleu-vif) 78%, transparent 78%); }
 .fenetre.reduite .contenu { display: none; }
 .contenu { padding: 12px; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
 .contenu.cadre { padding: 0; }
@@ -821,7 +825,7 @@ button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline:
   let zSuivant = 20, cascade = 0, majMusique = null, repVision = null;
   const cadre = (src, titre) => c => { c.classList.add("cadre"); c.append(html("iframe", { src, title: titre })); };
   const FENETRES = {
-    cao: { titre: "CAO", sous: "aperçu 3D de la pièce", l: 860, h: 600, init: cadre("/cad", "Aperçu CAO") },
+    cao: { titre: "CAO", sous: "aperçu 3D de la pièce", l: 1180, h: 820, grande: true, init: cadre("/cad", "Aperçu CAO") },
     schema: { titre: "Schémas", sous: "schémas électroniques", l: 860, h: 620, init: cadre("/schema", "Schémas électroniques") },
     images: { titre: "Images", sous: "images générées", l: 820, h: 640, init: cadre("/image", "Images générées") },
     quotidien: { titre: "Recherche", sous: "réponse et sources", l: 720, h: 640, init: cadre("/quotidien", "Recherche du quotidien") },
@@ -1037,18 +1041,31 @@ button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline:
     }
     const fermer = html("button", { type: "button", "aria-label": "Fermer", texte: "×" });
     const reduire = html("button", { type: "button", "aria-label": "Réduire", "aria-expanded": "true", texte: "–" });
-    const barre = html("div", { class: "barre" }, [html("b", { texte: def.titre }), html("span", { texte: def.sous }), reduire, fermer]);
+    const agrandir = html("button", { type: "button", "aria-label": "Agrandir", title: "Agrandir", texte: "▢" });
+    const barre = html("div", { class: "barre" }, [html("b", { texte: def.titre }), html("span", { texte: def.sous }), reduire, agrandir, fermer]);
     const contenu = html("div", { class: "contenu" });
-    const f = html("section", { class: "fenetre", role: "dialog", "aria-label": def.titre }, [barre, contenu]);
+    const poignee = html("div", { class: "poignee", title: "Redimensionner" });
+    const f = html("section", { class: "fenetre", role: "dialog", "aria-label": def.titre }, [barre, contenu, poignee]);
     // a droite du reacteur, en cascade : l'anneau de commandes reste accessible
     const libre = innerWidth - $("reacteur").getBoundingClientRect().right - 24;
-    const largeur = Math.min(def.l, innerWidth - 32, Math.max(520, libre)), hauteur = Math.min(def.h, innerHeight - 40);
+    const largeur = Math.min(def.l, innerWidth - 32, def.grande ? def.l : Math.max(520, libre)), hauteur = Math.min(def.h, innerHeight - 40);
     f.style.width = largeur + "px"; f.style.height = hauteur + "px";
     f.style.left = Math.max(16, innerWidth - largeur - 16) + "px";
     f.style.top = Math.max(16, Math.min(innerHeight - hauteur - 16, 64 + (cascade % 5) * 34)) + "px";
     reduire.addEventListener("click", () => {
       const reduite = f.classList.toggle("reduite");
       reduire.setAttribute("aria-expanded", String(!reduite)); reduire.textContent = reduite ? "+" : "–";
+    });
+    agrandir.addEventListener("click", () => {
+      const grande = f.classList.toggle("agrandie");
+      agrandir.setAttribute("aria-label", grande ? "Restaurer" : "Agrandir");
+      agrandir.textContent = grande ? "❐" : "▢";
+    });
+    barre.addEventListener("dblclick", e => { if (!e.target.closest("button")) agrandir.click(); });
+    poignee.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation(); premierPlan(f);
+      redim = { f, x: e.clientX, y: e.clientY, l: f.offsetWidth, h: f.offsetHeight };
+      f.classList.add("glisse"); poignee.setPointerCapture(e.pointerId);
     });
     cascade++;
     couche.append(f); ouvertes.set(type, f); premierPlan(f);
@@ -1063,7 +1080,13 @@ button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline:
     f._arret?.(); f.remove(); ouvertes.delete(type);
     document.querySelectorAll(`.dock [data-fenetre="${type}"]`).forEach(b => b.classList.remove("ouverte"));
   }
-  let glisse = null;
+  let glisse = null, redim = null;
+  addEventListener("pointermove", e => {
+    if (!redim) return;
+    redim.f.style.width = Math.max(320, Math.min(innerWidth - redim.f.offsetLeft - 8, redim.l + e.clientX - redim.x)) + "px";
+    redim.f.style.height = Math.max(220, Math.min(innerHeight - redim.f.offsetTop - 8, redim.h + e.clientY - redim.y)) + "px";
+  });
+  addEventListener("pointerup", () => { redim?.f.classList.remove("glisse"); redim = null; });
   function commencerGlisse(f, x, y, id, barre) {
     const r = f.getBoundingClientRect(); glisse = { f, dx: x - r.left, dy: y - r.top };
     f.classList.add("glisse");                         // les iframes ne captent pas le pointeur

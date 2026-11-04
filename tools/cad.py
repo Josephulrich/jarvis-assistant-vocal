@@ -350,11 +350,12 @@ def _demander_ollama(modele, systeme, historique, json_seul=False):
     """Appel direct a Ollama pour la CAO : delai long (cad.timeout_modele), sortie JSON
     imposee pour les nomenclatures, aucun nouvel essai cache (une erreur remonte)."""
     import requests
-    from core.llm import contexte_ollama, couches_gpu, reflexion_ollama
-    liberer_vram(modele)
+    from core.llm import contexte_ollama, couches_gpu, est_cloud, reflexion_ollama
+    if not est_cloud(modele):
+        liberer_vram(modele)
     meme_modele = modele == str(reglage("ollama.modele", "") or "")     # pas de rechargement
     corps = {
-        "model": modele, "stream": False, "think": reglage("cad.reflexion", reflexion_ollama()),
+        "model": modele, "stream": False, "think": reglage("cad.reflexion", reflexion_ollama(modele)),
         "messages": [{"role": "system", "content": systeme}] + [
             {"role": m["role"], "content": str(m["content"])} for m in historique],
         "options": {"temperature": 0.2, "num_ctx": contexte_ollama() if meme_modele else 8192,
@@ -685,7 +686,11 @@ def boucle_assemblage(demande, notifier=None):
             # Les petits modeles empilent souvent des composants au meme point : on les
             # repartit sur leur support avant de construire (deplacements signales).
             nomenclature, ajustements = cad_assemblage.placer(nomenclature)
-            ajustements = imposees + ajustements
+            nomenclature, vissages = cad_assemblage.visser(nomenclature)
+            defauts = cad_assemblage.controler(nomenclature)
+            if defauts and essai < total:
+                raise ValueError("Montage incorrect :\n- " + "\n- ".join(defauts))
+            ajustements = imposees + ajustements + vissages + defauts
             code = cad_assemblage.generer_script(nomenclature, ajustements)
             ok, erreur = executer_dans_docker(travail, code, "apercu")
         except ValueError as e:
@@ -702,6 +707,22 @@ def boucle_assemblage(demande, notifier=None):
              "\nRenvoie la nomenclature complete corrigee, uniquement le bloc ```json```."},
         ]
     return False, code, travail, erreur, None
+
+
+def _noter_conformite(travail, demande):
+    """Mesure la piece contre la demande (core/cad_conformite.py) et note le verdict dans
+    infos.json. Renvoie les ecarts ; [] si rien n'est mesurable."""
+    from core import cad_conformite
+    chemin = Path(travail) / "infos.json"
+    try:
+        infos = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    consignes = demande.split("Modification demandee :", 1)[-1]
+    ecarts = cad_conformite.ecarts(consignes, infos)
+    infos.update(ecarts=ecarts, conforme=cad_conformite.verifiable(consignes) and not ecarts)
+    chemin.write_text(json.dumps(infos, ensure_ascii=False), encoding="utf-8")
+    return ecarts
 
 
 def boucle_generation(demande, notifier=None):
@@ -732,8 +753,12 @@ def boucle_generation(demande, notifier=None):
         except ValueError as e:
             ok, erreur = False, str(e)
         if ok:
-            LOG.info("cad: piece generee (essai %s/%s)", essai, total)
-            return True, code, travail, ""
+            ecarts = _noter_conformite(travail, demande)
+            if not ecarts or essai == total:
+                LOG.info("cad: piece generee (essai %s/%s, %d ecart(s))", essai, total, len(ecarts))
+                return True, code, travail, ""
+            ok, erreur = False, ("La piece est valide mais NON CONFORME a la demande :\n- "
+                                 + "\n- ".join(ecarts))
         LOG.info("cad: essai %s/%s en echec : %s", essai, total, erreur.splitlines()[-1:] or "")
         derniere = (erreur.splitlines() or [""])[-1]
         consigne = "Ce script a echoue. Erreur :\n" + erreur
@@ -866,6 +891,10 @@ def _generer(demande, description, mode="piece", precedent=None):
              if dims else "")
     quoi = (f"La maquette 3D est affichee : {nb} composants." if nb > 1
             else "L'apercu 3D est affiche.")
+    if (infos or {}).get("ecarts"):
+        cotes += " Attention, non conforme a ta demande : " + " ; ".join(infos["ecarts"]) + "."
+    elif (infos or {}).get("conforme"):
+        cotes += " Cotes verifiees sur le solide : conformes a ta demande."
     _parler(quoi + cotes + " Tu peux me demander une modification ou d'eclater la vue. "
             "Tu valides pour que je cree le fichier STEP ?")
 
@@ -910,6 +939,23 @@ def _nom_fichier(description):
     return f"{mots}-{datetime.now():%Y%m%d-%H%M%S}"
 
 
+def _mise_en_plan(travail, cible):
+    """Plan cote PDF (core/cad_plan.py). Un plan rate ne fait jamais perdre le STEP."""
+    from core import cad_plan
+    try:
+        ok, erreur = executer_dans_docker(travail, _SCRIPT["code"], "plan", delai=max(_timeout(), 180))
+        if not ok:
+            LOG.warning("cad: plan cote impossible : %s", erreur[-200:])
+            return None
+        donnees = json.loads((Path(travail) / "plan.json").read_text(encoding="utf-8"))
+        nomenclature = _SCRIPT.get("nomenclature") or {}
+        titre = nomenclature.get("nom") or _ETAT["description"]
+        return Path(cad_plan.ecrire_pdf(donnees, cible, titre, nomenclature.get("pieces")))
+    except Exception:
+        LOG.exception("cad: plan cote")
+        return None
+
+
 def valider():
     """Exporte la piece courante (STEP, + formats configures) dans output/cad/.
     Renvoie (ok, message)."""
@@ -942,6 +988,9 @@ def valider():
     if _SCRIPT.get("nomenclature"):                   # la liste des composants, lisible
         (sortie / f"{base}.nomenclature.json").write_text(
             json.dumps(_SCRIPT["nomenclature"], ensure_ascii=False, indent=2), encoding="utf-8")
+    plan = _mise_en_plan(travail, sortie / f"{base}.pdf")
+    if plan:
+        fichiers.append(plan)
     relatifs = [str(f.relative_to(RACINE)) if f.is_relative_to(RACINE) else str(f)
                 for f in fichiers]
     _maj(statut="exporte", fichiers=relatifs, attente_validation=0.0,

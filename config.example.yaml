@@ -41,12 +41,15 @@ ollama:                        # mode local : modele de langage local (http://lo
                                # Voir ollama.com/library ; "python scripts/doctor.py" conseille selon ta VRAM.
   cerveau_cloud: false         # true = conversation sur un grand modele Ollama Cloud (gratuit,
                                # « ollama signin » une fois) ; la conversation quitte alors le PC.
+                               # Mails, finances, notes, fichiers et memoire restent sur le modele
+                               # local (core/tri_cloud.py).
                                # Repli automatique sur « modele » si le cloud ne repond pas.
   modele_cloud: "gpt-oss:120b-cloud"
   num_gpu: ""                  # couches du modele sur la carte ; vide = Ollama decide. A limiter
                                # si Whisper partage la carte et que les reponses s'effondrent
-  limite_connaissances: ""     # date limite du modele (ex. "juin 2024") : avant, il repond de
-                               # memoire ; apres, recherche web. Vide = palmares verifies sur le web
+  limite_connaissances: "juin 2024"   # date limite du modele cloud : avant, il repond de memoire ;
+                               # apres, recherche web. Le modele local verifie les palmares sur le web
+  think_cloud: "low"           # niveau de reflexion du modele cloud (gpt-oss ignore false)
   contexte: 24576              # fenetre du modele (jetons). Indispensable : sans elle Ollama coupe a
                                # 2 048 et TRONQUE en silence la consigne et les outils (4 000 a 18 000).
                                # Ollama recent requis (le tool-calling qwen3.5 buggait sur d'anciennes versions).
@@ -112,7 +115,9 @@ audio:
 
 whisper:
   modele: "medium"
-  compute_type: "int8_float16" # sur GPU : meme justesse que float16, moitie moins de VRAM
+  compute_type: "float16"      # sur GPU ; "int8_float16" = moitie moins de VRAM
+  indice_contexte: false       # true = donne a Whisper la derniere reponse de Jarvis (hallucinations
+                               # sur un son faible : il recrache l'indice au lieu d'ecouter)
   beam: 5                     # 5 = plus juste sur les sons proches ; 1 = plus rapide, plus d'erreurs
 
 stt:                            # moteur de reconnaissance vocale (voir core/transcription.py)
@@ -649,6 +654,7 @@ agent:                         # agent ingenieur (core/agent_ingenieur.py) : gra
   contexte: 16384              # fenetre du modele : outils + methode + resultats
 
 kicad:                         # schemas electroniques par KiCad (core/kicad.py), 100 % local
+  ouvrir: true                 # ouvre le schema fini dans l'editeur de KiCad
   dossier: ""                  # dossier d'installation (vide = detection : D:\KiCad, Program Files...)
 
 mcp_clients:                   # logiciels pilotes par l'agent (serveurs MCP locaux, stdio)
