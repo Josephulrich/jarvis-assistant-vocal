@@ -394,7 +394,8 @@ def _demander_modele(systeme, contenu):
                  # meme fenetre que la conversation par defaut : une autre valeur force
                  # Ollama a recharger le modele (plusieurs secondes) a chaque document
                  "options": {"temperature": 0.2,
-                             "num_ctx": int(reglage("fichiers.contexte", 0) or llm.contexte_ollama())}}
+                             "num_ctx": int(reglage("fichiers.contexte", 0) or llm.contexte_ollama()),
+                             **llm.couches_gpu()}}
         r = requests.post(f"{fournisseur.hote}/api/chat", json=corps,
                           timeout=int(reglage("fichiers.timeout", 240) or 240))
         if r.status_code >= 400:

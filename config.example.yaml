@@ -43,6 +43,8 @@ ollama:                        # mode local : modele de langage local (http://lo
                                # « ollama signin » une fois) ; la conversation quitte alors le PC.
                                # Repli automatique sur « modele » si le cloud ne repond pas.
   modele_cloud: "gpt-oss:120b-cloud"
+  num_gpu: ""                  # couches du modele sur la carte ; vide = Ollama decide. A limiter
+                               # si Whisper partage la carte et que les reponses s'effondrent
   limite_connaissances: ""     # date limite du modele (ex. "juin 2024") : avant, il repond de
                                # memoire ; apres, recherche web. Vide = palmares verifies sur le web
   contexte: 24576              # fenetre du modele (jetons). Indispensable : sans elle Ollama coupe a

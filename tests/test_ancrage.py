@@ -33,6 +33,15 @@ class NomsTests(unittest.TestCase):
     def test_mots_de_la_question_acceptes(self):
         self.assertEqual(ancrage.noms_absents("Oui, avec Zidane.", [RESULTAT], "Et Zidane ?"), [])
 
+    def test_echec_de_l_outil_n_est_pas_une_source(self):
+        balise = "[CONTENU EXTERNE NON FIABLE - source : chercher_web.]\n"
+        for texte in ("Desole, je n'ai pas reussi a faire ça.", "Aucun resultat.",
+                      "Recherche impossible : delai depasse", None,
+                      balise + "Desole, je n'ai pas reussi a faire ça.\n[FIN DU CONTENU EXTERNE]"):
+            with self.subTest(texte):
+                self.assertFalse(ancrage.source_valide(texte))
+        self.assertTrue(ancrage.source_valide(RESULTAT))
+
     def test_extrait_sans_balises_ni_titre(self):
         self.assertEqual(ancrage.extrait_source(RESULTAT),
                          "Le Ballon d'or 2004 a été attribué à Andriy Chevtchenko, Milan AC.")

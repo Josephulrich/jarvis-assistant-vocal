@@ -38,8 +38,8 @@ def discuter(systeme: str, utilisateur: str, *, modele: str = "",
     if contexte is not None:
         corps["options"]["num_ctx"] = max(2048, min(int(contexte), 32768))
     elif modele == str(reglage("ollama.modele", "") or "").strip():
-        from core.llm import contexte_ollama          # meme fenetre : pas de rechargement
-        corps["options"]["num_ctx"] = contexte_ollama()
+        from core.llm import contexte_ollama, couches_gpu  # memes options : pas de rechargement
+        corps["options"].update(num_ctx=contexte_ollama(), **couches_gpu())
     requete = Request(
         f"{hote.rstrip('/')}/api/chat",
         data=json.dumps(corps, ensure_ascii=False).encode("utf-8"),

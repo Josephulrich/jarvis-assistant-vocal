@@ -350,14 +350,15 @@ def _demander_ollama(modele, systeme, historique, json_seul=False):
     """Appel direct a Ollama pour la CAO : delai long (cad.timeout_modele), sortie JSON
     imposee pour les nomenclatures, aucun nouvel essai cache (une erreur remonte)."""
     import requests
-    from core.llm import contexte_ollama, reflexion_ollama
+    from core.llm import contexte_ollama, couches_gpu, reflexion_ollama
     liberer_vram(modele)
     meme_modele = modele == str(reglage("ollama.modele", "") or "")     # pas de rechargement
     corps = {
         "model": modele, "stream": False, "think": reglage("cad.reflexion", reflexion_ollama()),
         "messages": [{"role": "system", "content": systeme}] + [
             {"role": m["role"], "content": str(m["content"])} for m in historique],
-        "options": {"temperature": 0.2, "num_ctx": contexte_ollama() if meme_modele else 8192},
+        "options": {"temperature": 0.2, "num_ctx": contexte_ollama() if meme_modele else 8192,
+                    **(couches_gpu() if meme_modele else {})},
         "keep_alive": str(reglage("cad.garder_modele", "5m") or "5m"),
     }
     if json_seul:

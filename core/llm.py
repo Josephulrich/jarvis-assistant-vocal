@@ -349,7 +349,7 @@ def analyser_vision(question: str, image_b64: str, systeme: str = "") -> str:
                 # au lieu de ~3 s pour decrire une image.
                 "think": reflexion_ollama(),
                 "keep_alive": str(reglage("ollama.garder_charge", "30m") or "30m"),
-                "options": {"temperature": 0.2, "num_ctx": contexte_ollama()}
+                "options": {"temperature": 0.2, "num_ctx": contexte_ollama(), **couches_gpu()}
             }
             r = requests.post(f"{hote}/api/chat", json=corps, timeout=60)
             if r.status_code == 200:
@@ -545,6 +545,15 @@ def reflexion_ollama():
     return valeur if isinstance(valeur, str) and valeur else bool(valeur)
 
 
+def couches_gpu():
+    """Couches du modele sur la carte (ollama.num_gpu), pour laisser la place a Whisper.
+    Ollama ne compte pas la memoire de travail de Whisper : sur 8 Go, granite4.2:8b et
+    Whisper medium se marchaient dessus (23 s par reponse, 4 s en limitant a 34 couches).
+    Meme valeur partout : une autre forcerait Ollama a recharger le modele."""
+    valeur = reglage("ollama.num_gpu", None)
+    return {} if valeur in (None, "") else {"num_gpu": int(valeur)}
+
+
 def contexte_ollama():
     """Fenetre de contexte du modele local (jetons). Sans elle, Ollama s'arrete a 2 048 et
     TRONQUE en silence le debut du prompt : la consigne et les outils (4 000 a 18 000
@@ -585,7 +594,7 @@ class OllamaProvider(ProviderLLM):
             "model": self.modele, "messages": messages, "stream": False,
             "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_predict": 1, "num_ctx": contexte_ollama()}})
+            "options": {"temperature": 0.3, "num_predict": 1, "num_ctx": contexte_ollama(), **couches_gpu()}})
         r.raise_for_status()
         LOG.info("ollama: modele %s prechauffe en %.1fs", self.modele, time.monotonic() - debut)
 
@@ -670,7 +679,7 @@ class OllamaProvider(ProviderLLM):
             "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": False, "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
+            "options": {"temperature": 0.3, "num_ctx": contexte_ollama(), **couches_gpu()}}
         if not tools:
             corps.pop("tools")
         r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
@@ -695,7 +704,7 @@ class OllamaProvider(ProviderLLM):
             "model": self._modele_actif(), "messages": messages, "tools": tools,
             "stream": True, "think": reflexion_ollama(),
             "keep_alive": self.garder_charge,
-            "options": {"temperature": 0.3, "num_ctx": contexte_ollama()}}
+            "options": {"temperature": 0.3, "num_ctx": contexte_ollama(), **couches_gpu()}}
         if not tools:
             corps.pop("tools")
         texte, appels = [], []

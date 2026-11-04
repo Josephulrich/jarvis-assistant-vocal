@@ -36,6 +36,17 @@ def noms_propres(texte):
     return noms
 
 
+def source_valide(resultat):
+    """Un vrai resultat de chercher_web, pas un echec de l'outil ou de la recherche."""
+    if not isinstance(resultat, str):
+        return False
+    texte = resultat.strip()
+    if texte.startswith("[CONTENU EXTERNE"):          # la balise encadre aussi les echecs
+        texte = texte.split("\n", 1)[-1].strip()
+    return bool(texte) and not texte.startswith(
+        ("Desole", "Recherche impossible", "Aucun resultat", "La recherche web"))
+
+
 def noms_absents(reponse, sources, question=""):
     """Noms propres de la reponse introuvables dans les sources et la question."""
     connus = {_normaliser(m) for m in _MOT.findall(" ".join([*map(str, sources), str(question)]))}

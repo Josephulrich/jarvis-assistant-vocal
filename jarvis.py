@@ -877,7 +877,9 @@ def repondre(historique, silencieux=False):
     question = next((m.get("content") for m in reversed(historique)
                      if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
     from core.routage_intentions import modules_pour_phrase
-    modules_outils = set() if document_joint else modules_pour_phrase(question)
+    modules_outils = set() if document_joint else (modules_pour_phrase(question) or {"web"})
+    # (jamais zero outil pour une phrase courte : « et 2005 ? » reste une question, et un
+    # modele prive de l'outil l'appelle quand meme, avec des arguments inventes)
     from core import tache
     systeme = _systeme_du_jour() + tache.contexte()    # « recommence », « modifie-le »...
     en_cours = tache.derniere()
@@ -1029,7 +1031,7 @@ def repondre(historique, silencieux=False):
             historique.append({"role": "user", "content": resultats})
             if "chercher_web" in noms:
                 sources_web += [r["content"] for r in resultats
-                                if isinstance(r.get("content"), str)]
+                                if ancrage.source_valide(r.get("content"))]
             if resultats and isinstance(resultats[-1].get("content"), str):
                 dernier_resultat = resultats[-1]["content"]
 

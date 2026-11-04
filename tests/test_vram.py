@@ -32,6 +32,15 @@ class WhisperVramTests(unittest.TestCase):
         self.assertEqual(whisper.call_args.kwargs["compute_type"], "float16")
 
 
+class CouchesGpuTests(unittest.TestCase):
+    def test_couches_transmises_seulement_si_reglees(self):
+        from core import llm
+        for valeur, attendu in ((34, {"num_gpu": 34}), ("34", {"num_gpu": 34}), (0, {"num_gpu": 0}),
+                                (None, {}), ("", {})):
+            with patch.object(llm, "reglage", lambda c, d=None: valeur):
+                self.assertEqual(llm.couches_gpu(), attendu)
+
+
 class ReflexionTests(unittest.TestCase):
     def test_niveau_de_reflexion_transmis_tel_quel(self):
         from core import llm
