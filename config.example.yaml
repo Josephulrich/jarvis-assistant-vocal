@@ -94,6 +94,8 @@ mail:                          # Lecture IMAP ; voir docs/mail_triage.md
   utilisateur_imap: ""         # vide = mail.adresse
   mot_de_passe: ""             # secret IMAP ; Gmail exige un mot de passe d'application
   serveur_imap: "imap.gmail.com"
+  serveur_smtp: "smtp.gmail.com"   # envoi par mot de passe d'application, si Gmail OAuth n'est pas autorise
+  port_smtp: 465
   port_imap: 993
   imap_ssl: true
   triage_demarrage: false      # opt-in : classe les 10 derniers mails avec Ollama au brief du démarrage

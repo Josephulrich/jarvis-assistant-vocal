@@ -233,7 +233,7 @@ NOMS = {
 _VERROU = threading.Lock()
 _ETAT = {"version": 0, "statut": "vide", "description": "", "message": "", "fichier": "",
          "composants": {}, "tentative": 0, "tentatives": 0, "debut": 0.0, "t_pret": 0.0}
-_SCRIPT = {"code": "", "description": ""}
+_SCRIPT = {"code": "", "description": "", "conception": None}
 _VUE = {"t": 0.0}                       # derniere lecture de l'etat par la page /schema
 DELAI_MODIFICATION = 1800               # « ajoute une resistance... » vise le schema affiche
 _NOM_SUR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.svg")
@@ -600,7 +600,12 @@ _ETAPES_KICAD = {"chercher_symbole": "Recherche des composants", "broches_symbol
                  "appliquer_montage": "Montage verifie et controle electrique"}
 
 
-def _produire_kicad(demande, description):
+def _modifiable():
+    """Un schema courant existe : script SchemDraw, ou conception KiCad."""
+    return bool(_SCRIPT["code"] or _SCRIPT.get("conception"))
+
+
+def _produire_kicad(demande, description, dossier=None):
     """Conception par KiCad. Renvoie la phrase pour Jarvis, ou None pour passer au secours."""
     from core import agent_ingenieur, kicad
     _maj(statut="generation", description=description, message="Conception dans KiCad...",
@@ -611,7 +616,7 @@ def _produire_kicad(demande, description):
     def notifier(etape, outil):
         _maj(tentative=etape, message=f"{_ETAPES_KICAD.get(outil, 'Conception')} (etape {etape})")
 
-    atelier = kicad.AtelierKicad()
+    atelier = kicad.AtelierKicad(dossier)
     try:
         resultat = agent_ingenieur.resoudre(
             demande, atelier, methode=METHODE_KICAD, notifier=notifier,
@@ -627,7 +632,7 @@ def _produire_kicad(demande, description):
     sortie.mkdir(parents=True, exist_ok=True)
     cible = sortie / f"{_nom_fichier(description)}.svg"
     shutil.copyfile(svg, cible)
-    _SCRIPT.update(code="", description=description)
+    _SCRIPT.update(code="", description=description, conception=(atelier.dernier or {}).get("conception"))
     erreurs = (atelier.dernier or {}).get("erreurs") or []
     _maj(statut="pret", fichier=cible.name, composants={}, t_pret=time.time(),
          message=(f"Concu dans KiCad : {svg.with_suffix('.kicad_sch').name}"
@@ -682,7 +687,7 @@ def _produire(demande, description, modification=False):
         (sortie / f"{base}.py").write_text(code, encoding="utf-8")   # pour le retravailler
     finally:
         shutil.rmtree(travail, ignore_errors=True)
-    _SCRIPT.update(code=code, description=description)
+    _SCRIPT.update(code=code, description=description, conception=None)
     composants = resultat.get("composants") or {}
     relatif = svg.relative_to(RACINE) if svg.is_relative_to(RACINE) else svg
     _maj(statut="pret", fichier=svg.name, composants=composants, t_pret=time.time(),
@@ -774,14 +779,36 @@ def _valeurs_calculees(description):
     phrase_attente="Je modifie le schema.",
     final=True,
 )
+def _modifier_dans_kicad(instruction):
+    """Repart de la conception KiCad courante : memes reperes, meme revue electrique. La
+    nouvelle version a son propre dossier, la precedente reste intacte."""
+    from core import kicad
+    demande = ("Schema KiCad actuel, conception complete :\n"
+               + json.dumps(_SCRIPT["conception"], ensure_ascii=False)
+               + f"\nModification demandee : {instruction}\nGarde tout le reste du circuit, ses "
+               "reperes et ses valeurs. Applique la modification a cette conception, puis appelle "
+               "compiler_schema avec la conception complete.")
+    description = f"{_SCRIPT['description']} — {instruction}"
+    version = Path(kicad.DOSSIER_SORTIE) / datetime.now().strftime("version-%Y%m%d-%H%M%S")
+    phrase = _produire_kicad(demande, description, version)
+    if phrase:
+        return phrase
+    _maj(statut="pret", description=_SCRIPT["description"],
+         message="Modification impossible : le schema precedent reste en place.")
+    return ("Je n'ai pas reussi cette modification ; le schema precedent est intact. "
+            "Reformule-la plus simplement.")
+
+
 def modifier_schema(instruction: str = "", **autres) -> str:
     instruction = str(instruction or next((v for v in autres.values() if isinstance(v, str)), "")).strip()
-    if not _SCRIPT["code"]:
+    if not _modifiable():
         return "Il n'y a pas encore de schema a modifier. Decris d'abord le circuit."
     if not instruction:
         return "Quelle modification veux-tu sur le schema ?"
     if _occupe():
         return "Je suis deja en train de dessiner un schema, attends qu'il soit pret."
+    if _SCRIPT.get("conception"):
+        return _modifier_dans_kicad(instruction)
     demande = (f"Schema actuel ({_SCRIPT['description']}), script SchemDraw :\n"
                f"```python\n{_SCRIPT['code']}```\n"
                f"Modification demandee : {instruction}\n"
@@ -846,7 +873,7 @@ def router_schema(phrase, piece=""):
         return None
     original = re.sub(r"^\s*(hey\s+)?jarvis[\s,:]*", "", str(phrase or ""), flags=re.I).strip()
     # « ajoute une resistance de pull-up » : vise le schema affiche depuis peu.
-    if _MODIF.match(texte) and _SCRIPT["code"] and time.time() - _ETAT["t_pret"] < DELAI_MODIFICATION:
+    if _MODIF.match(texte) and _modifiable() and time.time() - _ETAT["t_pret"] < DELAI_MODIFICATION:
         return "modifier_schema", {"instruction": original}
     if _NOUVEAU.search(texte) and ("schema" in texte or not _MODIF.match(texte)):
         return "dessiner_schema", {"description": original}

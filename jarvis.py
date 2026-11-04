@@ -1037,6 +1037,13 @@ def repondre(historique, silencieux=False):
             if resultats and isinstance(resultats[-1].get("content"), str):
                 dernier_resultat = resultats[-1]["content"]
 
+            # « Envoie un mail » : le brouillon pret, on passe directement a la confirmation
+            # du systeme. Un petit modele s'arreterait pour reposer la question.
+            if "preparer_mail" in noms and not registre.nom_en_attente():
+                from tools import mail
+                if mail.demande_envoi(question):
+                    outil = registre.get("envoyer_mail")
+                    registre.mettre_en_attente(outil, {}, annonce=outil.annonce({}))
             annonce = registre.annonce_en_attente()
             if annonce:
                 if fil_accuse:

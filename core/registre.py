@@ -117,12 +117,12 @@ def tous():
 
 
 # Outils NON exposes au modele local : ils exigent de la vision/un raisonnement
-# agentique cloud ou noieraient un petit modele. La creation d'evenement Agenda
-# reste disponible car elle exige toujours une confirmation vocale.
+# agentique cloud ou noieraient un petit modele. La creation d'evenement Agenda et
+# l'envoi d'un mail restent disponibles : ils exigent toujours une confirmation vocale,
+# et un mail reste sur le modele local (core/tri_cloud.py).
 _NON_LOCAUX = {
     "capture_screen", "faire_brief",
-    "lire_mails", "lire_mail", "trier_mails", "preparer_mail", "envoyer_mail",
-    "mettre_a_la_corbeille",
+    "lire_mails", "lire_mail", "trier_mails", "mettre_a_la_corbeille",
     "get_events", "delete_event", "get_deadlines",
     "book_appointment", "confirmer_reservation",
     "browser_current_page", "browser_tabs", "browser_close_tabs",

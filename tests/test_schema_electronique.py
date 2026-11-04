@@ -192,6 +192,23 @@ class BoucleTest(Base):
         self.assertIn("le schema precedent est toujours", texte)
         self.assertEqual(S.etat_public()["fichier"], avant)
 
+    def test_modification_kicad_repart_de_la_conception(self):
+        conception = {"titre": "Alim", "composants": [{"ref": "R1"}], "connexions": {}}
+        with patch.dict(S._SCRIPT, {"code": "", "description": "Alim", "conception": conception}), \
+                patch.object(S, "_produire_kicad", return_value="Schema modifie.") as produire, \
+                patch.object(S, "_produire") as ancien:
+            self.assertEqual(S.modifier_schema("ajoute une LED"), "Schema modifie.")
+        ancien.assert_not_called()
+        demande = produire.call_args.args[0]
+        self.assertIn('"R1"', demande)
+        self.assertIn("ajoute une LED", demande)
+        self.assertIn("version-", str(produire.call_args.args[2]))     # l'ancienne reste intacte
+
+    def test_modification_kicad_ratee_garde_le_schema(self):
+        with patch.dict(S._SCRIPT, {"code": "", "description": "Alim", "conception": {"titre": "A"}}), \
+                patch.object(S, "_produire_kicad", return_value=None):
+            self.assertIn("schema precedent est intact", S.modifier_schema("ajoute un truc"))
+
     def test_sans_schema_pas_de_modification(self):
         self.assertIn("pas encore de schema", S.modifier_schema("ajoute une LED"))
 

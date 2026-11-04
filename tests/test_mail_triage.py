@@ -347,6 +347,101 @@ class LectureMailTest(unittest.TestCase):
         self.assertEqual([m["sujet"] for m in resultats], ["Devis"])
         self.assertIn("demain", resultats[0]["corps"])
 
+    def test_ecrire_un_mail_n_est_pas_consulter_ses_mails(self):
+        for phrase in ("peux-tu envoyer un mail à marie@example.com et lui dire que je viens demain à 8h",
+                       "Envoie un mail à Marie pour lui dire que j'arrive",
+                       "Écris un mail à mon prof et dis-lui que je serai absent",
+                       "Réponds au mail de Marc que c'est d'accord"):
+            with self.subTest(phrase):
+                self.assertIsNone(mail.router_mail(phrase))
+
+    def test_consulter_ses_mails_reste_route(self):
+        self.assertEqual(mail.router_mail("Dis-moi ce que j'ai comme mails"), ("trier_mails", {}))
+        self.assertEqual(mail.router_mail("Lis mes mails"), ("lire_mails", {"nombre": 10}))
+
+    def test_envoi_par_smtp_si_gmail_n_est_pas_autorise(self):
+        mail._BROUILLON.update(destinataire="moi@example.com", sujet="Essai", corps="Bonjour")
+        with patch.object(mail, "_api_messages", side_effect=RuntimeError("non autorise")), \
+                patch.object(mail, "MAIL_ADRESSE", "moi@example.com"), \
+                patch.object(mail, "MAIL_MOT_DE_PASSE", "secret"), \
+                patch.object(mail.smtplib, "SMTP_SSL") as smtp:
+            resultat = mail.envoyer_mail()
+        self.assertEqual(resultat, "Mail envoye a moi@example.com.")
+        session = smtp.return_value.__enter__.return_value
+        session.send_message.assert_called_once()
+        self.assertEqual(mail._BROUILLON, {})
+
+    def test_sans_aucun_acces_l_echec_est_dit(self):
+        mail._BROUILLON.update(destinataire="moi@example.com", sujet="Essai", corps="Bonjour")
+        with patch.object(mail, "_api_messages", side_effect=RuntimeError("non autorise")), \
+                patch.object(mail, "MAIL_ADRESSE", "moi@example.com"), \
+                patch.object(mail, "MAIL_MOT_DE_PASSE", ""), \
+                patch.object(mail.smtplib, "SMTP_SSL") as smtp:
+            self.assertIn("Echec de l'envoi", mail.envoyer_mail())
+        smtp.assert_not_called()
+        mail._BROUILLON.clear()
+
+    def test_un_echec_gmail_pendant_l_envoi_n_est_pas_rejoue(self):
+        mail._BROUILLON.update(destinataire="moi@example.com", sujet="Essai", corps="Bonjour")
+        messages = patch.object(mail, "_api_messages").start()
+        messages.return_value.send.return_value.execute.side_effect = OSError("coupure")
+        self.addCleanup(patch.stopall)
+        with patch.object(mail, "MAIL_ADRESSE", "moi@example.com"), \
+                patch.object(mail, "MAIL_MOT_DE_PASSE", "secret"), \
+                patch.object(mail.smtplib, "SMTP_SSL") as smtp:
+            self.assertIn("Echec de l'envoi", mail.envoyer_mail())
+        smtp.assert_not_called()
+        mail._BROUILLON.clear()
+
+    def test_envoi_expose_au_modele_local_mais_toujours_confirme(self):
+        from core import registre
+        registre.charger_outils()
+        noms = {o["name"] for o in registre.schemas_api(local_seulement=True, modules={"mail"})}
+        self.assertLessEqual({"preparer_mail", "envoyer_mail"}, noms)
+        self.assertTrue(registre.confirmation_requise("envoyer_mail"))
+        self.assertEqual(registre.niveau("envoyer_mail"), "N3")
+
+    def test_demande_d_envoi_reconnue(self):
+        self.assertTrue(mail.demande_envoi("Envoie un mail à Marie"))
+        self.assertTrue(mail.demande_envoi("peux-tu envoyer un mail à marie@example.com"))
+        self.assertFalse(mail.demande_envoi("Écris un mail à Marie"))
+        self.assertFalse(mail.demande_envoi("Prépare un brouillon à envoyer à Marie"))
+
+    def test_envoi_demande_passe_par_la_confirmation_sans_rien_envoyer(self):
+        import jarvis
+        from core import llm, registre
+        registre.charger_outils()
+        premiere = llm.Reponse("tool_use", [llm.Bloc("tool_use", id="1", name="preparer_mail", input={
+            "destinataire": "marie@example.com", "sujet": "Demain", "corps": "J'arrive a 8 h."})])
+
+        class Modele(llm.ProviderLLM):
+            nom = "Test"
+
+            def repondre(self, systeme, historique, outils):
+                return premiere
+
+        dits = []
+        mail._BROUILLON.clear()
+        mail._BROUILLON.update(destinataire="marie@example.com", sujet="Demain", corps="J'arrive a 8 h.")
+        resultats = [{"type": "tool_result", "tool_use_id": "1", "content": "Brouillon pret."}]
+        self.addCleanup(registre.annuler_confirme)
+        self.addCleanup(mail._BROUILLON.clear)
+        with patch("core.llm.llm", return_value=Modele()), \
+                patch.object(jarvis, "_repondre_route_prioritaire_commune", return_value=None), \
+                patch.object(jarvis, "_hud"), \
+                patch.object(jarvis, "_executer_outils", return_value=resultats), \
+                patch.object(jarvis, "dire", side_effect=lambda t, **_: dits.append(t)), \
+                patch.object(jarvis.config, "reglage",
+                             side_effect=lambda c, d=None: False if c == "assistant.parole_en_flux" else d), \
+                patch.object(mail, "_expedier") as expedier:
+            jarvis._INTERRUPTION.clear()
+            sortie = jarvis.repondre([{"role": "user", "content": "Envoie un mail à Marie"}])
+        self.assertEqual(sortie, jarvis.SENTINEL_CONFIRM)
+        self.assertEqual(registre.nom_en_attente(), "envoyer_mail")
+        self.assertIn("marie@example.com", dits[-1])
+        self.assertIn("Tu confirmes ?", dits[-1])
+        expedier.assert_not_called()                      # rien ne part sans le oui
+
     def test_reponse_prepare_un_brouillon_sans_envoi(self):
         msg = EmailMessage()
         msg["From"] = "Marc <marc@example.com>"

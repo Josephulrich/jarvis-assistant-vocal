@@ -8,6 +8,7 @@ import datetime as dt
 import email
 import imaplib
 import re
+import smtplib
 from contextlib import contextmanager
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -41,6 +42,13 @@ _DERNIERS_MAILS = []
 _DERNIERS_MESSAGE_IDS = []
 
 
+def demande_envoi(phrase):
+    """Vrai si l'utilisateur veut que le mail parte, pas seulement un brouillon."""
+    mots = set(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(phrase or "").lower())).split())
+    return not mots & {"brouillon", "prepare", "preparer"} and bool(
+        mots & {"envoie", "envoyer", "envoies", "envoyez", "transmets", "transmettre"})
+
+
 def router_mail(phrase, piece=""):
     """Route les demandes naturelles de consultation et de synthèse des mails."""
     normalisee = " ".join(
@@ -52,6 +60,12 @@ def router_mail(phrase, piece=""):
         return None
 
     mots = set(normalisee.split())
+    # Ecrire un mail n'est pas consulter ses mails : « envoie un mail a X et dis-lui que... »
+    # contient « dire » et « que », mais demande une redaction, confiee au modele.
+    if "@" in str(phrase or "") or mots & {
+            "envoie", "envoyer", "envoies", "envoi", "envoyez", "ecris", "ecrire", "ecrit",
+            "redige", "rediger", "reponds", "repondre", "transmets", "transmettre"}:
+        return None
     parle_de_mails = bool(mots & {
         "mail", "mails", "email", "emails", "courriel", "courriels",
         "messagerie", "boite",
@@ -410,10 +424,12 @@ def lire_mail(numero: int = 1) -> str:
 
 @outil(
     nom="preparer_mail",
-    description="Prepare un brouillon de mail SANS l'envoyer, et le lit a "
-                "l'utilisateur pour validation. Toujours passer par ici avant "
-                "d'envoyer. Pour une reponse, mets l'adresse de l'expediteur en "
-                "destinataire et 'Re: ' devant l'objet.",
+    description="Premiere etape pour ecrire ou envoyer un mail : prepare le brouillon "
+                "(destinataire, objet court de quelques mots qui resume le sujet, message "
+                "redige a la premiere personne, sans le nom du destinataire comme signature). Si "
+                "l'utilisateur demande d'envoyer, appelle ensuite envoyer_mail : le systeme "
+                "lui demandera de confirmer. Pour une reponse, mets l'adresse de "
+                "l'expediteur en destinataire et 'Re: ' devant l'objet.",
     parametres={
         "type": "object",
         "properties": {
@@ -478,6 +494,27 @@ def preparer_reponse_mail(numero: int, corps: str) -> str:
         return f"Impossible de préparer la réponse : {erreur}"
 
 
+def _expedier(msg):
+    """Gmail OAuth s'il est autorise, sinon le mot de passe d'application de la lecture.
+    On ne bascule que si l'acces manque : un envoi deja tente n'est jamais rejoue."""
+    try:
+        messages = _api_messages(sans_interaction=True)
+    except Exception:
+        if not MAIL_MOT_DE_PASSE:
+            raise
+        _expedier_smtp(msg)
+        return
+    brut = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii").rstrip("=")
+    messages.send(userId="me", body={"raw": brut}).execute()
+
+
+def _expedier_smtp(msg):
+    serveur = reglage("mail.serveur_smtp", "smtp.gmail.com")
+    with smtplib.SMTP_SSL(serveur, int(reglage("mail.port_smtp", 465)), timeout=20) as smtp:
+        smtp.login(MAIL_IMAP_UTILISATEUR, MAIL_MOT_DE_PASSE)
+        smtp.send_message(msg)
+
+
 def _annonce_envoi(args):
     # On dit ce qui part vraiment : destinataire, objet et debut du message.
     dest = _BROUILLON.get("destinataire") or "le destinataire"
@@ -506,8 +543,7 @@ def envoyer_mail() -> str:
         msg["To"] = _BROUILLON["destinataire"]
         msg["Subject"] = _BROUILLON["sujet"]
         msg.set_content(_BROUILLON["corps"])
-        brut = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii").rstrip("=")
-        _api_messages().send(userId="me", body={"raw": brut}).execute()
+        _expedier(msg)
         destinataire = _BROUILLON["destinataire"]
         _BROUILLON.clear()
         return f"Mail envoye a {destinataire}."
