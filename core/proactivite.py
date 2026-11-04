@@ -5,6 +5,7 @@ import datetime as dt
 import logging
 import sqlite3
 import threading
+import time as _time
 from contextlib import closing
 from pathlib import Path
 
@@ -15,6 +16,8 @@ _FICHIER = Path(__file__).resolve().parent.parent / "donnees" / "proactivite.sql
 _ARRET = threading.Event()
 _THREAD: threading.Thread | None = None
 _VERROU = threading.Lock()
+_REUNIONS_EN_PAUSE = [0.0]
+_THREAD_RAPPELS: list = [None]
 
 
 def _connexion():
@@ -46,15 +49,50 @@ def _heure(cle: str, defaut: str) -> dt.time:
         return dt.time.fromisoformat(defaut)
 
 
+def _voix_prete() -> bool:
+    from core import voix
+    return voix._parleur is not None
+
+
 def _parler(texte: str) -> None:
     texte = str(texte or "").strip()
     if not texte:
         return
     from core import voix
-    if voix._parleur is None:
+    if not _voix_prete():
         LOG.warning("Annonce proactive ignorée : le moteur vocal n'est pas prêt.")
         return
+    try:
+        import hud
+        hud.dire_jarvis(texte)
+    except Exception:
+        LOG.exception("Annonce proactive : affichage")
     voix.parler(texte)
+
+
+def annoncer_rappels(maintenant: dt.datetime | None = None) -> None:
+    """Dit les rappels dus ; un rappel n'est marque fait qu'une fois dit."""
+    if not _voix_prete():
+        return
+    from core import rappels
+    maintenant = maintenant or dt.datetime.now().astimezone()
+    for rappel in rappels.dus(maintenant):
+        try:
+            _parler(rappels.annonce(rappel, maintenant))
+        except Exception:
+            LOG.exception("Annonce du rappel %s", rappel["id"])
+            return
+        rappels.marquer_fait(rappel["id"])
+
+
+def _boucle_rappels() -> None:
+    """A part des briefs : un brief lent ne doit jamais retarder un rappel."""
+    while not _ARRET.is_set():
+        try:
+            annoncer_rappels()
+        except Exception:
+            LOG.exception("Cycle des rappels")
+        _ARRET.wait(15)
 
 
 def _brief_matin() -> str:
@@ -186,7 +224,15 @@ def _preparer_reunions(maintenant: dt.datetime) -> None:
     from tools.agenda import _chemin, evenements_entre
     if not _chemin("agenda.token", "google_token.json").exists():
         return
-    for evenement in evenements_entre(debut, fin):
+    if _time.monotonic() < _REUNIONS_EN_PAUSE[0]:
+        return
+    try:
+        evenements = evenements_entre(debut, fin)
+    except Exception as erreur:                # acces expire : on ne le redit pas toutes les 30 s
+        _REUNIONS_EN_PAUSE[0] = _time.monotonic() + 1800
+        LOG.warning("Agenda inaccessible pour la proactivité : %s", str(erreur)[:120])
+        return
+    for evenement in evenements:
         identifiant = evenement.get("id") or evenement["titre"]
         cle = f"reunion:{identifiant}:{evenement['debut'].isoformat()}"
         if _deja_annonce(cle):
@@ -227,8 +273,12 @@ def _boucle() -> None:
 
 
 def demarrer() -> bool:
-    """Démarre le planificateur si et seulement si l'opt-in est actif."""
+    """Démarre les rappels (toujours) et le planificateur si l'opt-in est actif."""
     global _THREAD
+    if _THREAD_RAPPELS[0] is None or not _THREAD_RAPPELS[0].is_alive():
+        _ARRET.clear()
+        _THREAD_RAPPELS[0] = threading.Thread(target=_boucle_rappels, name="rappels", daemon=True)
+        _THREAD_RAPPELS[0].start()
     if not bool(reglage("proactivite.actif", False)):
         return False
     with _VERROU:

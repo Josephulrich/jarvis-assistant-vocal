@@ -47,8 +47,9 @@ LOG = logging.getLogger("jarvis.web")
     lent=True,
     phrase_attente="Je cherche ça tout de suite.",
 )
-def chercher_web(requete: str) -> str:
+def chercher_web(requete: str = "", query: str = "", **_autres) -> str:
     """Cherche sur le web et renvoie les premiers resultats avec leurs sources."""
+    requete = requete or query                 # un modele cloud ecrit parfois « query »
     LOG.info("web: requete %r", requete)
     try:
         from ddgs import DDGS

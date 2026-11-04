@@ -65,20 +65,50 @@ def sauver(memoire):
     )
 
 
+_CATEGORIES = {"preference": "preferences", "personne": "people", "projet": "projects",
+               "fait": "facts"}
+MAX_EN_CONSIGNE = 30                # par categorie, les plus recents : la consigne reste courte
+
+
+def retenir(categorie, contenu, cle=""):
+    """Ajoute ou met a jour une information. Renvoie 1 si la memoire a change, sinon 0."""
+    contenu, cle = str(contenu or "").strip(), str(cle or "").strip()
+    if not contenu:
+        return 0
+    memoire = charger()
+    cat = _CATEGORIES.get(str(categorie or "").strip().lower(), "facts")
+    if cat == "facts":
+        if contenu in memoire["facts"]:
+            return 0
+        memoire["facts"].append(contenu)
+    else:
+        etiquette = cle or contenu[:40]
+        if memoire[cat].get(etiquette) == contenu:
+            return 0
+        memoire[cat].pop(etiquette, None)      # reinsere en dernier : le plus recent
+        memoire[cat][etiquette] = contenu
+    sauver(memoire)
+    return 1
+
+
+def _recents(valeurs):
+    return list(valeurs)[-MAX_EN_CONSIGNE:]
+
+
 def texte_pour_systeme(memoire):
     """Resume la memoire pour l'injecter dans la consigne systeme."""
     parties = []
     if memoire.get("preferences"):
         parties.append("Preferences : " + " ; ".join(
-            f"{k} = {v}" for k, v in memoire["preferences"].items()))
+            f"{k} = {v}" for k, v in _recents(memoire["preferences"].items())))
     if memoire.get("people"):
         parties.append("Personnes : " + " ; ".join(
-            f"{k} = {v}" for k, v in memoire["people"].items()))
+            f"{k} = {v}" for k, v in _recents(memoire["people"].items())))
     if memoire.get("projects"):
         parties.append("Projets : " + " ; ".join(
-            f"{k} = {v}" for k, v in memoire["projects"].items()))
+            f"{k} = {v}" for k, v in _recents(memoire["projects"].items())))
     if memoire.get("facts"):
-        parties.append("Faits : " + " ; ".join(memoire["facts"]))
+        parties.append("Faits : " + " ; ".join(_recents(memoire["facts"])))
     if not parties:
         return ""
     return ("\n\nCe que tu sais deja sur l'utilisateur "

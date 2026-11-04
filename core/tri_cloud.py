@@ -15,14 +15,17 @@ from core.util import sans_accents
 MODULES_SENSIBLES = frozenset({
     "agenda", "appel_direct", "appels", "budget", "colis", "deleguer_a_hermes", "discord_bot",
     "etude", "factures", "fichiers", "finances", "mail", "memoire", "notes", "projets",
-    "recherche", "reservation", "souvenirs", "taches", "time_tracker",
+    "rappels", "recherche", "reservation", "souvenirs", "taches", "time_tracker",
 })
 _MOTS_SENSIBLES = re.compile(
     r"\b(mails?|e ?mails?|courriels?|boite de reception|banque|compte bancaire|solde|salaires?|"
     r"impots?|factures?|depenses?|finances?|budget|mot de passe|code secret|medecin|ordonnance|"
     r"sante|rendez vous|mon agenda|mes notes|ma note|mes documents|mon document|mes fichiers|"
-    r"mon fichier|mon cv|souviens|rappelle toi|tu te rappelles|ma memoire)\b")
+    r"mon fichier|mon cv|souviens|rappelle toi|rappelle moi|rappel|rappels|tu te rappelles|"
+    r"ma memoire|sais de moi|sais sur moi)\b")
 RELANCE_MOTS = 8                  # « et le deuxieme ? » : la suite d'un tour sensible reste locale
+
+_VERDICTS = {}                     # phrase -> prive, selon l'aiguilleur
 
 _LOCAL = re.compile(r"<<LOCAL>>(.*?)<</LOCAL>>", re.S)
 _CLOUD = re.compile(r"<<CLOUD>>(.*?)<</CLOUD>>", re.S)
@@ -44,12 +47,30 @@ def pour_modele(systeme, vers_cloud):
     return garde.sub(r"\1", retire.sub("", str(systeme or "")))
 
 
+def _plat(texte):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(texte or "").lower())).split())
+
+
+def marqueur_prive(question):
+    """Bouclier avant tout envoi au cloud : la phrase contient un mot du domaine prive."""
+    return bool(_MOTS_SENSIBLES.search(_plat(question)))
+
+
+def noter_verdict(question, prive):
+    """Retient ce que l'aiguilleur a compris de cette phrase (core/aiguilleur.py)."""
+    while len(_VERDICTS) >= 200:
+        del _VERDICTS[next(iter(_VERDICTS))]
+    _VERDICTS[str(question or "").strip()] = bool(prive)
+
+
 def question_sensible(question):
-    """La phrase touche a un domaine prive (par ses mots ou par les outils qu'elle appelle)."""
+    """La phrase touche a un domaine prive : d'apres le sens si l'aiguilleur l'a lue, sinon
+    par ses mots et les outils qu'elle appelle."""
     from core.routage_intentions import modules_pour_phrase
-    phrase = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(question or "").lower())).split())
-    return bool(_MOTS_SENSIBLES.search(phrase)
-                or (modules_pour_phrase(question) or set()) & MODULES_SENSIBLES)
+    verdict = _VERDICTS.get(str(question or "").strip())
+    if verdict is not None:
+        return verdict
+    return marqueur_prive(question) or bool((modules_pour_phrase(question) or set()) & MODULES_SENSIBLES)
 
 
 def outil_sensible(nom, arguments=None):

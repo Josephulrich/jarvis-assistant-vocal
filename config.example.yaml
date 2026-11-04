@@ -256,6 +256,7 @@ agenda:                        # Google Agenda, API officielle OAuth2 (voir docs
 
 proactivite:                    # briefs et préparations locales, jamais actifs sans opt-in
   actif: false
+  # Les rappels dates (« rappelle-moi demain a 18 h ») marchent meme si actif est a false.
   brief_matin: true
   heure_matin: "08:30"
   brief_soir: true
@@ -654,6 +655,11 @@ agent:                         # agent ingenieur (core/agent_ingenieur.py) : gra
   etapes_max: 30               # appels d'outils maximum pour une conception
   raisonnement: "low"          # low | medium | high (plus haut = plus lent)
   contexte: 16384              # fenetre du modele : outils + methode + resultats
+
+aiguilleur:                    # le modele comprend la phrase et choisit l'outil (core/aiguilleur.py)
+  actif: false                 # false = routes par mots-cles seulement
+  modele: "gemma4:cloud"       # une phrase avec un marqueur prive reste sur le modele local
+  delai: 8                     # secondes ; au-dela, repli sur les routes par mots-cles
 
 kicad:                         # schemas electroniques par KiCad (core/kicad.py), 100 % local
   ouvrir: true                 # ouvre le schema fini dans l'editeur de KiCad

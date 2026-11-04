@@ -28,6 +28,19 @@ def sans_accents(texte):
     return "".join(c for c in t if not unicodedata.combining(c))
 
 
+ANNONCE_CODE = "Le code est à l'écran."
+_BLOC_CODE = re.compile(r"```.*?(?:```|\Z)", re.S)
+
+
+def parole_sans_code(texte):
+    """Ce qui se dit d'une reponse : un bloc de code s'affiche, il ne se lit pas."""
+    brut = str(texte or "")
+    if "```" not in brut:
+        return brut.replace("`", "")
+    reste = " ".join(_BLOC_CODE.sub(" ", brut).replace("`", "").split())
+    return f"{reste} {ANNONCE_CODE}".strip()
+
+
 def nettoyer_reponse_vocale(texte):
     """Retire les amorces d'attente artificielles d'une réponse finale.
 

@@ -96,6 +96,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
 .conv { flex: 1; }
 .fil { overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; flex: 1; min-height: 0; }
 .msg { font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code { margin: 7px 0; border: 1px solid var(--trait-vif); background: rgba(1, 8, 16, .85); white-space: normal; }
+.code header { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; font: 10px var(--f-mono); letter-spacing: .12em; color: var(--bleu-vif); text-transform: uppercase; border-bottom: 1px solid var(--trait-vif); }
+.code header span { flex: 1; }
+.code header button { padding: 2px 7px; cursor: pointer; font: 10px var(--f-mono); color: var(--bleu-vif); background: transparent; border: 1px solid var(--trait-vif); }
+.code header button:hover { color: var(--fond); background: var(--bleu); }
+.code pre { margin: 0; padding: 9px 11px; overflow: auto; max-height: 340px; font: 12.5px/1.5 var(--f-mono); color: var(--glace); white-space: pre; tab-size: 4; user-select: text; }
+.code .cle { color: #7cc7ff; } .code .chn { color: #9be59b; } .code .cmt { color: #6f8aa3; font-style: italic; } .code .nb { color: #ffc27a; }
+.fenetre .code { flex: 1; display: flex; flex-direction: column; min-height: 0; margin: 0; }
+.fenetre .code pre { flex: 1; max-height: none; font-size: 14px; }
 .msg b { display: block; font: 700 8.5px var(--f-titre); letter-spacing: .2em; margin-bottom: 2px; }
 .msg.vous b { color: var(--faible); }
 .msg.jarvis { color: var(--glace); border-left: 2px solid var(--bleu); padding-left: 9px; } .msg.jarvis b { color: var(--bleu); }
@@ -696,12 +705,68 @@ button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline:
 
   /* ---------------------------------------------------------- conversation */
   const fil = $("fil");
+  // Le code recu ne passe jamais par innerHTML : des noeuds de texte, rien d'executable.
+  const MOTS_CLES = new Set(("if else elif for while do return def class import from as try except finally "
+    + "with lambda pass break continue yield raise in is not and or None True False self async await "
+    + "function const let var new this typeof switch case default throw catch null true false undefined "
+    + "void int float double char bool long short unsigned signed struct enum static public private "
+    + "include define sizeof").split(" "));
+  const JETONS = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g;
+  function colorer(pre, code) {
+    let fin = 0;
+    for (const m of code.matchAll(JETONS)) {
+      const classe = m[1] ? "cmt" : m[2] ? "chn" : m[3] ? "nb" : MOTS_CLES.has(m[4]) ? "cle" : "";
+      if (!classe) continue;
+      pre.append(code.slice(fin, m.index), html("span", { class: classe, texte: m[0] }));
+      fin = m.index + m[0].length;
+    }
+    pre.append(code.slice(fin));
+  }
+  async function copier(code, bouton) {
+    try { await navigator.clipboard.writeText(code); }
+    catch {
+      const zone = html("textarea"); zone.value = code; document.body.append(zone);
+      zone.select(); document.execCommand("copy"); zone.remove();
+    }
+    bouton.textContent = "Copié"; setTimeout(() => { bouton.textContent = "Copier"; }, 1500);
+  }
+  let codeAffiche = { langage: "", code: "" };
+  function blocCode(langage, code, dansFenetre) {
+    const copie = html("button", { type: "button", texte: "Copier" });
+    copie.addEventListener("click", () => copier(code, copie));
+    const boutons = [html("span", { texte: langage || "code" }), copie];
+    if (!dansFenetre) {
+      const grand = html("button", { type: "button", texte: "Agrandir" });
+      grand.addEventListener("click", () => afficherCode(langage, code));
+      boutons.push(grand);
+    }
+    const pre = html("pre"); colorer(pre, code);
+    return html("div", { class: "code" }, [html("header", {}, boutons), pre]);
+  }
+  function afficherCode(langage, code) {
+    codeAffiche = { langage, code };
+    fermerFenetre("code"); ouvrirFenetre("code");
+  }
+  function contenuMessage(texte) {
+    const morceaux = [];
+    let fin = 0;
+    for (const m of texte.matchAll(/```([\w+#.-]*)[^\n]*\n?([\s\S]*?)(?:```|$)/g)) {
+      morceaux.push(texte.slice(fin, m.index).trim());
+      const code = m[2].replace(/\s+$/, "");
+      morceaux.push(blocCode(m[1], code));
+      if (code.split("\n").length >= 14) afficherCode(m[1], code);
+      fin = m.index + m[0].length;
+    }
+    morceaux.push(texte.slice(fin).trim());
+    return morceaux.filter(Boolean);
+  }
   function ajouterEntree(type, texte, detail) {
     $("filVide")?.remove();
     const titre = { vous: "VOUS", jarvis: "JARVIS" }[type];
     const d = type === "outil"
       ? html("div", { class: "msg outil" }, ["outil ", html("em", { texte }), detail ? ` · ${detail}` : ""])
-      : html("div", { class: "msg " + type }, [html("b", { texte: titre }), texte]);
+      : html("div", { class: "msg " + type }, [html("b", { texte: titre }),
+                                               ...(type === "jarvis" ? contenuMessage(texte) : [texte])]);
     fil.append(d);
     while (fil.children.length > 80) fil.firstElementChild.remove();
     fil.scrollTop = fil.scrollHeight;
@@ -825,6 +890,9 @@ button.survol, .barre.survol, input.survol, textarea.survol, a.survol { outline:
   let zSuivant = 20, cascade = 0, majMusique = null, repVision = null;
   const cadre = (src, titre) => c => { c.classList.add("cadre"); c.append(html("iframe", { src, title: titre })); };
   const FENETRES = {
+    code: { titre: "Code", sous: "à copier", l: 1000, h: 700, grande: true, init: c => {
+      c.classList.add("cadre"); c.append(blocCode(codeAffiche.langage, codeAffiche.code, true));
+    } },
     cao: { titre: "CAO", sous: "aperçu 3D de la pièce", l: 1180, h: 820, grande: true, init: cadre("/cad", "Aperçu CAO") },
     schema: { titre: "Schémas", sous: "schémas électroniques", l: 860, h: 620, init: cadre("/schema", "Schémas électroniques") },
     images: { titre: "Images", sous: "images générées", l: 820, h: 640, init: cadre("/image", "Images générées") },

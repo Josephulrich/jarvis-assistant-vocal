@@ -33,12 +33,12 @@ except Exception:
 import numpy as np
 import sounddevice as sd
 
-from core import (ancrage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
+from core import (ancrage, apprentissage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
                   projets, registre, tri_cloud, voix, llm)
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
 from core.interruption import Detecteur, ordre_arret, transcrire_interruption
-from core.util import nettoyer_reponse_vocale, sans_accents
+from core.util import nettoyer_reponse_vocale, parole_sans_code, sans_accents
 from tools.lumieres import allumer_si_nuit, charger_pieces_hue
 
 # ---------------------------------------------------------------- reglages
@@ -124,6 +124,8 @@ SYSTEME_BASE = (
     "n'ajoute aucun commentaire ni detail absent des resultats. "
     "Si l'utilisateur doute de ta reponse ou te demande de la confirmer, ne la repete pas : "
     "appelle chercher_web pour la verifier, puis corrige-toi franchement si tu t'es trompe. "
+    "CODE : si l'utilisateur demande du code, reponds sans outil : une phrase qui dit ce que fait "
+    "ce code, puis le code complet dans un bloc Markdown avec son langage (```python). "
     "Si aucun outil direct ne convient a une tache complexe d'automatisation ou de calcul, "
     "utilise executer_script_python pour ecrire et executer un script Python en tache de fond "
     "plutot que de promettre du vent ou de faire patienter l'utilisateur. "
@@ -428,7 +430,9 @@ def dire(texte, interruptible=True):
     pas une interruption)."""
     if _parole_coupee():
         return
-    _jouer_parole(texte, _preparer_parole(texte), interruptible)
+    texte = parole_sans_code(texte)
+    if texte:
+        _jouer_parole(texte, _preparer_parole(texte), interruptible)
 
 
 def _parole_coupee():
@@ -809,8 +813,10 @@ CONSIGNE_TRANSCRIPTION = (
 def _systeme_du_jour():
     """Consigne systeme envoyee au modele (meme debut pour toutes les questions du
     jour : le prechauffage la met en cache cote Ollama)."""
-    date_locale = datetime.datetime.now().astimezone().date().isoformat()
-    return f"Date locale actuelle : {date_locale}.\n\n{SYSTEME_COURANT}"
+    aujourdhui = datetime.datetime.now().astimezone().date()
+    from core import rappels
+    return (f"Date locale actuelle : {aujourdhui.isoformat()}. "
+            f"Jours a venir : {rappels.calendrier(aujourdhui)}.\n\n{SYSTEME_COURANT}")
 
 
 def _prechauffer(fournisseur):
@@ -854,7 +860,13 @@ def repondre(historique, silencieux=False):
     (la suite est geree par traiter, qui capture la reponse oui/non).
     """
     document_joint = silencieux and _demande_document_joint(historique)
-    prioritaire = (None if document_joint else
+    question = next((m.get("content") for m in reversed(historique)
+                     if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+    # Le modele comprend la phrase et choisit l'outil ; les routes a mots-cles ne servent
+    # plus que s'il est injoignable (core/aiguilleur.py).
+    from core import aiguilleur
+    choix = None if document_joint else aiguilleur.choisir(question, historique)
+    prioritaire = (None if document_joint or choix else
                    _repondre_route_prioritaire_commune(historique, silencieux))
     if prioritaire is not None:
         return prioritaire
@@ -872,10 +884,17 @@ def repondre(historique, silencieux=False):
 
     fil_accuse = None
     accuse_donne = False
-    question = next((m.get("content") for m in reversed(historique)
-                     if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
     from core.routage_intentions import modules_pour_phrase
-    modules_outils = set() if document_joint else (modules_pour_phrase(question) or {"web"})
+    outils_choisis = set()
+    if document_joint:
+        modules_outils = set()
+    elif choix and choix.outil == aiguilleur.AUCUN:
+        modules_outils = {"web"}
+    elif choix:
+        modules_outils = aiguilleur.modules_de(choix.outil) | {"reponses"}
+        outils_choisis = aiguilleur.outils_de(choix.outil)
+    else:
+        modules_outils = modules_pour_phrase(question) or {"web"}
     # (jamais zero outil pour une phrase courte : « et 2005 ? » reste une question, et un
     # modele prive de l'outil l'appelle quand meme, avec des arguments inventes)
     from core import tache
@@ -971,7 +990,8 @@ def repondre(historique, silencieux=False):
             debut_llm = time.monotonic()
             schemas = registre.schemas_api(
                 local_seulement=(fournisseur.nom == "Ollama"), modules=modules_outils,
-                avec_facades=bool(config.reglage("assistant.facades", True)))
+                avec_facades=bool(config.reglage("assistant.facades", True)),
+                inclure=outils_choisis)
             # Ollama fait lui-meme le tri selon le modele de chaque appel.
             consigne = (systeme if fournisseur.nom == "Ollama"
                         else tri_cloud.pour_modele(systeme, False))
@@ -1609,6 +1629,7 @@ def _memoriser_echange(question, texte):
         episodes.ajouter(question, texte)
     except Exception:
         LOG.exception("memoire des conversations : ecriture impossible")
+    apprentissage.noter(question)
 
 
 def _tronquer(historique):
@@ -2072,6 +2093,7 @@ def main():
         try:
             from core.proactivite import demarrer as demarrer_proactivite
             demarrer_proactivite()
+            apprentissage.demarrer()
         except Exception:
             LOG.exception("planificateur proactif")
     tampon = deque(maxlen=6)

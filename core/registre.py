@@ -135,7 +135,7 @@ _NON_LOCAUX = {
 }
 
 
-def schemas_api(local_seulement=False, modules=None, avec_facades=False):
+def schemas_api(local_seulement=False, modules=None, avec_facades=False, inclure=()):
     """Schemas au format Anthropic (name, description, input_schema).
 
     local_seulement=True : ne renvoie que les outils utilisables par un modele
@@ -145,10 +145,12 @@ def schemas_api(local_seulement=False, modules=None, avec_facades=False):
     Les outils d'un module optionnel inactif (core.modules) ne sont jamais exposes.
     avec_facades=True (dialogue principal seulement) : les outils membres d'une
     facade sont remplaces par la facade, limitee aux operations autorisees ici.
+    inclure : outils choisis par l'aiguilleur (core/aiguilleur.py), proposes meme a un
+    modele local : ce filtre allegeait le catalogue, ce n'est pas une permission.
     """
     from core.modules import actif
     autorises = [o for o in _REGISTRE.values()
-                 if not (local_seulement and o.nom in _NON_LOCAUX)
+                 if not (local_seulement and o.nom in _NON_LOCAUX and o.nom not in inclure)
                  and (modules is None or o.module in modules)
                  and actif(o.module)]
     if not avec_facades:

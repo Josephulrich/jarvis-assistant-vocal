@@ -19,7 +19,7 @@ import threading
 import time
 
 from core import honnetete
-from core.util import nettoyer_reponse_vocale
+from core.util import ANNONCE_CODE, nettoyer_reponse_vocale
 
 LOG = logging.getLogger("jarvis.parole_flux")
 
@@ -29,14 +29,44 @@ _FIN_PHRASE = re.compile(r"(.+?(?:[.!?…]+(?=\s)|\n))", re.S)
 _MIN_CARACTERES = 2
 
 
+class FiltreCode:
+    """Retire du flux les blocs ``` : un bloc de code s'affiche, il ne se lit pas. La
+    marque ``` peut arriver coupee entre deux fragments : on en garde la fin en reserve."""
+
+    def __init__(self):
+        self._attente = ""
+        self._dans_code = False
+        self.vu = False                # un bloc a ete retire : a annoncer une fois
+
+    def filtrer(self, fragment):
+        texte, sortie = self._attente + (fragment or ""), []
+        self._attente = ""
+        while texte:
+            debut, marque = texte.find("```"), len("```")
+            if debut < 0:
+                reserve = len(texte) - len(texte.rstrip("`"))
+                self._attente = texte[len(texte) - reserve:] if reserve else ""
+                if not self._dans_code:
+                    sortie.append(texte[:len(texte) - reserve])
+                break
+            if not self._dans_code:
+                sortie.append(texte[:debut])
+                self.vu = True
+            self._dans_code = not self._dans_code
+            texte = texte[debut + marque:]
+        return "".join(sortie)
+
+
 class DecoupeurPhrases:
     """Accumule des fragments et rend les phrases completes au fil de l'eau."""
 
     def __init__(self):
         self._tampon = ""
+        self._code = FiltreCode()
+        self._annonce_faite = False
 
     def ajouter(self, fragment):
-        self._tampon += fragment or ""
+        self._tampon += self._code.filtrer(fragment)
         phrases = []
         while True:
             trouve = _FIN_PHRASE.match(self._tampon)
@@ -46,6 +76,11 @@ class DecoupeurPhrases:
             self._tampon = self._tampon[len(phrase):]
             if len(phrase.strip()) >= _MIN_CARACTERES:
                 phrases.append(phrase.strip())
+        if self._code.vu and not self._annonce_faite:
+            self._annonce_faite = True
+            reste, self._tampon = self._tampon.strip(), ""
+            phrases += [reste] if len(reste) >= _MIN_CARACTERES else []
+            phrases.append(ANNONCE_CODE)
         return phrases
 
     def reste(self):
