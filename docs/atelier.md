@@ -6,7 +6,15 @@ Jarvis écrit le script Python, l'exécute dans un **conteneur Docker isolé**, 
 et les erreurs, corrige si besoin, puis te donne le résultat. Les graphiques produits
 s'ouvrent dans la visionneuse.
 
-Bibliothèques préinstallées : numpy, scipy, sympy, pandas, matplotlib, pint.
+C'est aussi sa méthode par défaut : quand une tâche utile n'a pas d'outil dédié, Jarvis
+écrit le script au lieu de répondre qu'il ne sait pas faire (une date, une conversion, un
+QR code, un fichier Excel, Word ou PDF). Le résultat vient de ce que le script a imprimé.
+
+Bibliothèques préinstallées : numpy, scipy, sympy, pandas, matplotlib, pint, pillow,
+openpyxl, python-docx, reportlab, qrcode.
+
+**Limites :** le conteneur n'a ni internet, ni accès à tes fichiers. Les fichiers produits
+restent dans `donnees/atelier/<id>/`, et seuls les 20 derniers dossiers sont gardés.
 
 ## Installation (une fois)
 
@@ -19,8 +27,8 @@ Bibliothèques préinstallées : numpy, scipy, sympy, pandas, matplotlib, pint.
 
 3. Vérifie : « Jarvis, simule un pendule de 1 m et donne sa période. »
 
-Sans Docker, l'atelier répond qu'il est indisponible. Il ne retombe **jamais** sur une
-exécution directe sur ton PC.
+Si Docker Desktop est fermé, Jarvis le démarre. Sans Docker, l'atelier répond qu'il est
+indisponible. Il ne retombe **jamais** sur une exécution directe sur ton PC.
 
 ## Isolement
 

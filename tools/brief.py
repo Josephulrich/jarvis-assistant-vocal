@@ -1,5 +1,8 @@
 """Brief : heure + meteo + apercu des derniers mails, en un seul outil."""
+import re
+
 from core.registre import outil
+from core.util import sans_accents
 from core import modules
 from core.config import reglage
 from tools.mail import _mail_configure, lire_mails, trier_mails
@@ -13,6 +16,27 @@ def _mails_du_brief() -> str:
     if bool(reglage("mail.triage_demarrage", False)):
         return trier_mails()
     return lire_mails(5)
+
+
+@outil(
+    nom="bilan_journee",
+    description="Fait le bilan de la journee : rendez-vous de demain et taches restantes. Pour "
+                "'fais-moi le bilan de ma journee', 'le point sur ma journee'.",
+    final=True,
+)
+def bilan_journee() -> str:
+    from core import proactivite
+    return proactivite.bilan_journee()
+
+
+def router_bilan(phrase, piece=""):
+    """Prioritaire : « bilan » seul pourrait partir vers le diagnostic ou les mails."""
+    if piece:
+        return None
+    texte = " ".join(re.sub(r"[^a-z0-9]+", " ", sans_accents(str(phrase or "").lower())).split())
+    if re.search(r"\b(bilan|point|recap\w*|resume)( de| du| sur)?( ma| la| cette)? journee\b", texte):
+        return "bilan_journee", {}
+    return None
 
 
 @outil(

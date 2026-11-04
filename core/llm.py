@@ -31,6 +31,7 @@ from core.config import OLLAMA_DEFAUT, adresse_locale, reglage
 from core import cloud
 
 LOG = logging.getLogger("jarvis")
+DELAI_REPONSE = 300             # le modele local peut ecrire un long script sur 8 Go de VRAM
 
 
 class Bloc:
@@ -712,7 +713,7 @@ class OllamaProvider(ProviderLLM):
             "keep_alive": self.garder_charge, "options": self._options()}
         if not tools:
             corps.pop("tools")
-        r = requests.post(f"{self.hote}/api/chat", timeout=120, json=corps)
+        r = requests.post(f"{self.hote}/api/chat", timeout=DELAI_REPONSE, json=corps)
         r.raise_for_status()
         donnees = r.json()
         if donnees.get("error"):
@@ -737,7 +738,7 @@ class OllamaProvider(ProviderLLM):
         if not tools:
             corps.pop("tools")
         texte, appels = [], []
-        with requests.post(f"{self.hote}/api/chat", timeout=120, json=corps,
+        with requests.post(f"{self.hote}/api/chat", timeout=DELAI_REPONSE, json=corps,
                            stream=True) as r:
             r.raise_for_status()
             for ligne in r.iter_lines():

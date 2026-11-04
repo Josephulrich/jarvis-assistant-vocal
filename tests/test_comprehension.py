@@ -36,6 +36,8 @@ class MusiqueTest(unittest.TestCase):
         from tools import spotify
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(lecteur, "FICHIER_PLAYLISTS", Path(d) / "p.json"), \
+                mock.patch.object(lecteur, "lire_playlist"), \
+                mock.patch.object(spotify, "_proposer_morceaux", return_value=[]), \
                 mock.patch.object(spotify, "_configure", return_value=False):
             phrase = spotify.creer_playlist("Openings", [], "Playlist créée par Jarvis : openings city hunter")
             noms = {p["nom"]: [t["recherche"] for t in p["pistes"]] for p in lecteur.playlists_locales()}

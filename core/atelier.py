@@ -69,19 +69,33 @@ def commande(travail, nom):
     ]
 
 
+def _inspecter_image():
+    return subprocess.run(["docker", "image", "inspect", image()], capture_output=True,
+                          timeout=20, creationflags=_SANS_FENETRE)
+
+
+def _demon_absent(resultat):
+    erreur = (resultat.stderr or b"").lower()
+    return resultat.returncode != 0 and (b"daemon" in erreur or b"pipe" in erreur)
+
+
 def pret():
-    """(True, '') si Docker repond et que l'image existe, sinon (False, explication)."""
+    """(True, '') si Docker repond et que l'image existe, sinon (False, explication).
+    Docker Desktop ferme est demarre : l'atelier ne doit pas echouer pour si peu."""
     if shutil.which("docker") is None:
         return False, "Docker n'est pas installe sur ce PC : l'atelier ne peut pas tourner."
     try:
-        r = subprocess.run(["docker", "image", "inspect", image()], capture_output=True,
-                           timeout=20, creationflags=_SANS_FENETRE)
+        r = _inspecter_image()
+        if _demon_absent(r):
+            LOG.info("atelier : demarrage de Docker Desktop")
+            subprocess.run(["docker", "desktop", "start"], capture_output=True,
+                           timeout=120, creationflags=_SANS_FENETRE)
+            r = _inspecter_image()
     except Exception:
         return False, "Docker ne repond pas : lance Docker Desktop."
     if r.returncode != 0:
-        erreur = (r.stderr or b"").lower()
-        if b"daemon" in erreur or b"pipe" in erreur:
-            return False, "Docker Desktop n'est pas demarre."
+        if _demon_absent(r):
+            return False, "Docker Desktop n'a pas demarre."
         return False, (f"L'image {image()} est absente : construis-la avec "
                        "docker build -t jarvis-atelier docker/atelier")
     return True, ""

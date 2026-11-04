@@ -59,8 +59,22 @@ def chercher_web(requete: str = "", query: str = "", **_autres) -> str:
         except ImportError:
             return "La recherche web n'est pas installee."
 
+    from core import anonymat
+    from core.api_erreurs import ReponseDirecte
+    # Toujours : un modele a deja envoye une adresse mail dictee a un moteur de recherche.
+    requete, _ = anonymat.nettoyer(requete)
+    if not requete:
+        return ReponseDirecte("Je ne cherche pas de données personnelles sur le web.")
+    proxy = None
+    if anonymat.actif():               # curseur sur local : ni ton IP, ni tes donnees
+        pret, raison = anonymat.assurer_tor()
+        if not pret:
+            return ReponseDirecte(f"Je n'ai rien envoyé, car je ne peux pas te garder anonyme : {raison}. "
+                                  "Relance Docker, ou passe le curseur sur Gemma pour une connexion directe.")
+        proxy = anonymat.adresse_proxy().replace("socks5://", "socks5h://")
+
     try:
-        with DDGS() as ddgs:
+        with (DDGS(proxy=proxy) if proxy else DDGS()) as ddgs:
             resultats = list(ddgs.text(requete, region="fr-fr", max_results=3))
         if not resultats:
             return "Aucun resultat."

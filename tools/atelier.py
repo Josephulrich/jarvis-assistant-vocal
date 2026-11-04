@@ -1,4 +1,4 @@
-"""Atelier : simulation, calcul long, traitement de donnees, graphiques (core/atelier.py).
+"""Atelier : toute tache sans outil dedie, par un script ecrit a la volee (core/atelier.py).
 
 Le code tourne dans un conteneur Docker sans reseau ni acces aux fichiers de la
 machine : l'executer ne peut rien abimer, d'ou le niveau N1 (sans confirmation).
@@ -28,11 +28,12 @@ def _ouvrir(fichier):
 
 @outil(
     nom="atelier_python",
-    description="Execute un script Python dans l'atelier ISOLE (sans reseau, sans acces aux "
-                "fichiers du PC) avec numpy, scipy, sympy, pandas, matplotlib et pint. Pour "
-                "une simulation, un calcul long ou iteratif, une resolution d'equations, un "
-                "traitement de donnees ou un graphique. Le script imprime ses resultats "
-                "(print) et enregistre ses graphiques dans le dossier courant (ex. "
+    description="Realise toute tache sans outil dedie : ecrit un script Python, l'execute dans un "
+                "conteneur ISOLE (sans reseau, sans acces aux fichiers du PC) et rend son resultat. "
+                "Calcul, simulation, dates, conversion, texte, donnees, graphique, fichier Excel, "
+                "Word ou PDF, QR code, image. Disponibles : numpy, scipy, sympy, pandas, matplotlib, "
+                "pint, pillow, openpyxl, python-docx, reportlab, qrcode. Le script imprime ses "
+                "resultats (print) et enregistre ses fichiers dans le dossier courant (ex. "
                 "plt.savefig('courbe.png')). En cas d'erreur, lis la trace, corrige et "
                 "relance. Pour un simple calcul chiffre, prefere l'outil calculer.",
     parametres={
@@ -45,6 +46,7 @@ def _ouvrir(fichier):
     },
     lent=True,
     phrase_attente="Je lance ça dans l'atelier.",
+    affichage="toujours",
 )
 def atelier_python(code: str, description: str = "") -> str:
     r = atelier.executer(code)
@@ -58,7 +60,8 @@ def atelier_python(code: str, description: str = "") -> str:
         graphiques = [f for f in r.fichiers if f.suffix.lower() in (".png", ".jpg", ".svg")]
         montre = graphiques and _ouvrir(graphiques[0])
         morceaux.append("Fichiers produits : " + ", ".join(f.name for f in r.fichiers)
-                        + (f" ({graphiques[0].name} est affiche)" if montre else ""))
+                        + (f" ({graphiques[0].name} est affiche)" if montre else "")
+                        + f". Dossier : {r.dossier}")
     if r.ok:
         return "Execution reussie. " + ("\n".join(morceaux) or "Aucune sortie (ajoute des print).")
     return ("Le script a echoue. Erreur :\n" + r.erreur

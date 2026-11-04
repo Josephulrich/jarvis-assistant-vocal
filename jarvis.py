@@ -33,7 +33,7 @@ except Exception:
 import numpy as np
 import sounddevice as sd
 
-from core import (ancrage, apprentissage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
+from core import (ancrage, api_erreurs, apprentissage, config, diagnostic, episodes, honnetete, journal, memoire, personnalite,
                   projets, registre, tri_cloud, voix, llm)
 from core import reveil as mot_reveil
 from core.confirmation_vocale import NON, TOUJOURS, interpreter_confirmation
@@ -128,11 +128,19 @@ SYSTEME_BASE = (
     "appelle chercher_web pour la verifier, puis corrige-toi franchement si tu t'es trompe. "
     "CODE : si l'utilisateur demande du code, reponds sans outil : une phrase qui dit ce que fait "
     "ce code, puis le code complet dans un bloc Markdown avec son langage (```python). "
-    "Si aucun outil direct ne convient a une tache complexe d'automatisation ou de calcul, "
-    "utilise executer_script_python pour ecrire et executer un script Python en tache de fond "
-    "plutot que de promettre du vent ou de faire patienter l'utilisateur. "
-    "Pour CREER ou GENERER une PLAYLIST (ex: des openings d'anime, une ambiance, une selection de morceaux), "
-    "appelle IMMEDIATEMENT creer_playlist avec le nom choisi et la liste des morceaux. "
+    "SERVICES EN LIGNE : pour un anime, une serie, un jeu, un livre, le prix d'un jeu, la couleur Tempo, "
+    "la qualite de l'air, un produit, une recette, une entreprise, un taux de change, une publication "
+    "scientifique, appelle interroger_api avant chercher_web. "
+    "AUCUN OUTIL NE CONVIENT : ne dis jamais que tu ne sais pas faire. Si une tache utile n'a pas "
+    "d'outil, ecris toi-meme un script Python et lance-le avec atelier_python, un conteneur isole : "
+    "calcul, dates, conversion, texte, donnees, fichier Excel, Word ou PDF, QR code, image. Base ta "
+    "reponse uniquement sur ce que le script a imprime ; s'il echoue, lis l'erreur, corrige et "
+    "relance. Le conteneur n'a ni internet ni acces aux fichiers du PC : pour une information en "
+    "ligne, cherche d'abord avec chercher_web. N'utilise executer_script_python que pour agir "
+    "sur le PC lui-meme. "
+    "Pour CREER, PROPOSER ou METTRE une PLAYLIST, meme vague (une ambiance, un moment, des openings), "
+    "appelle IMMEDIATEMENT creer_playlist avec un nom court et le theme : tu n'as pas a choisir les "
+    "morceaux, sauf ceux que l'utilisateur cite. "
     "Pour ecouter une musique, un opening, une chanson ou regarder une video YouTube, "
     "appelle lire_musique (recherche = ce que l'utilisateur veut entendre). "
     "Pour toute demande de CREER, CONCEVOIR ou MODELISER un objet en 3D, appelle "
@@ -359,6 +367,7 @@ def bip(frequence=880, duree=0.12):
 
 _PROCESSUS_PAROLE = None
 _INTERRUPTION = threading.Event()
+_ECHANGE = threading.Event()  # du mot d'activation a la fin de la reponse : un rappel attend
 _PARLE = threading.Event()   # vrai UNIQUEMENT pendant que Jarvis joue de l'audio :
                              # c'est la seule fenetre ou on ecoute une interruption.
 _CAPTURE_MUSIQUE = threading.Event()   # vrai pendant la capture Shazam : la boucle de
@@ -617,10 +626,10 @@ def _executer_outils(blocs):
             resultat = registre.mettre_en_attente(outil, arguments, annonce=annonce)
         else:
             try:
-                resultat = registre.executer(outil, arguments)
-            except Exception:
+                resultat = api_erreurs.humaniser(nom, registre.executer(outil, arguments))
+            except Exception as erreur_outil:
                 LOG.exception("outil %s a plante", nom)
-                resultat = "Desole, je n'ai pas reussi a faire ça."
+                resultat = api_erreurs.pour_exception(nom, erreur_outil)
 
         LOG.info("outil %s termine en %.3fs (type=%s)", nom,
                  time.monotonic() - debut_outil, type(resultat).__name__)
@@ -640,8 +649,13 @@ def _executer_outils(blocs):
             }]
         else:
             print(f"  [outil] {nom} -> termine")
-            _hud("outil", nom, "Action terminee")
-            contenu = registre.baliser_externe(nom, str(resultat))
+            fiche = registre.get(nom)
+            if not (fiche is not None and fiche.final):   # sa reponse suit, sans ligne technique
+                _hud("outil", nom, "C'est fait")
+            # Une ReponseDirecte reste telle quelle : str() lui ferait perdre ce statut, et le
+            # modele pourrait alors inventer une reponse apres l'echec d'un service.
+            contenu = (resultat if isinstance(resultat, api_erreurs.ReponseDirecte)
+                       else registre.baliser_externe(nom, str(resultat)))
             if nom in registre.SOURCES_EXTERNES:
                 _CONTENU_EXTERNE_TOUR[0] = True
 
@@ -867,7 +881,11 @@ def repondre(historique, silencieux=False):
     # Le modele comprend la phrase et choisit l'outil ; les routes a mots-cles ne servent
     # plus que s'il est injoignable (core/aiguilleur.py).
     from core import aiguilleur
-    choix = None if document_joint else aiguilleur.choisir(question, historique)
+    from tools.api_en_ligne import router_api
+    from tools.taches import router_rappel
+    # Dates de rappel et chiffres reels : ces routes ne se laissent pas au jugement du modele.
+    route_sure = not document_joint and (router_rappel(question) or router_api(question))
+    choix = None if document_joint or route_sure else aiguilleur.choisir(question, historique)
     prioritaire = (None if document_joint or choix else
                    _repondre_route_prioritaire_commune(historique, silencieux))
     if prioritaire is not None:
@@ -954,6 +972,7 @@ def repondre(historique, silencieux=False):
     debut_tour = time.monotonic()
     appels_outils = 0
     dernier_resultat = ""
+    donnees_recues = False            # un service a repondu : un echec secondaire ne l'efface pas
     relance_vide = False
     relance_action = False
     relance_ancrage = False
@@ -1058,6 +1077,11 @@ def repondre(historique, silencieux=False):
                                 if ancrage.source_valide(r.get("content"))]
             if resultats and isinstance(resultats[-1].get("content"), str):
                 dernier_resultat = resultats[-1]["content"]
+            echecs = [isinstance(r.get("content"), api_erreurs.ReponseDirecte) for r in resultats]
+            tout_a_echoue = bool(echecs) and all(echecs) and not donnees_recues
+            donnees_recues = donnees_recues or not all(echecs)
+            if tout_a_echoue:
+                dernier_resultat = resultats[0]["content"]   # le premier service, celui qui etait vise
 
             # « Envoie un mail » : le brouillon pret, on passe directement a la confirmation
             # du systeme. Un petit modele s'arreterait pour reposer la question.
@@ -1078,7 +1102,7 @@ def repondre(historique, silencieux=False):
                 if not _INTERRUPTION.is_set():
                     dire(phrase, interruptible=False)
                 return SENTINEL_CONFIRM
-            if noms and set(noms) <= registre.noms_finaux() and dernier_resultat:
+            if noms and dernier_resultat and (set(noms) <= registre.noms_finaux() or tout_a_echoue):
                 # Resultat definitif (CAO...) : pas de second appel au modele.
                 if fil_accuse:
                     fil_accuse.join()
@@ -1891,6 +1915,7 @@ def main():
     except Exception:
         LOG.exception("images: verification de la cle au demarrage")
     voix.definir_parleur(dire)
+    voix.definir_occupe(lambda: _ECHANGE.is_set() or _PARLE.is_set())
     try:
         from tools.alexa import precharger_routines
         precharger_routines()
@@ -1911,6 +1936,13 @@ def main():
     from tools.appel_direct import definir_transcripteur_direct
     definir_transcripteur_direct(lambda audio: " ".join(
         s.text for s in whisper.transcribe(audio, language="fr", beam_size=1)[0]).strip())
+
+    try:
+        from core import telegram_bot
+        telegram_bot.demarrer(lambda chemin: " ".join(
+            s.text for s in whisper.transcribe(chemin, language="fr", beam_size=5)[0]).strip())
+    except Exception:
+        LOG.exception("telegram: demarrage")
 
     charger_pieces_hue()
     allumer_si_nuit()
@@ -2128,6 +2160,10 @@ def main():
         while True:
             suite = enchainer
             commande = hud.recevoir_commande() if hud is not None else None
+            if suite or commande is not None:
+                _ECHANGE.set()
+            else:
+                _ECHANGE.clear()
             if commande is not None:
                 if isinstance(commande, hud.CommandeHUD):
                     enchainer = traiter_texte(
@@ -2172,6 +2208,7 @@ def main():
                     continue
 
             enchainer = False
+            _ECHANGE.set()
             _hud("etat", "ecoute")
             if not suite:
                 print("  [micro] Oui ?")

@@ -76,9 +76,12 @@ def _chemin(cle, defaut):
     return p if p.is_absolute() else (_RACINE / p)
 
 
-def _service(sans_interaction=False):
+from core.api_erreurs import ACCES_GOOGLE_EXPIRE
+
+
+def _service(sans_interaction=False, reautoriser=False):
     global _SERVICE
-    if _SERVICE is not None:
+    if _SERVICE is not None and not reautoriser:
         return _SERVICE
     try:
         import truststore
@@ -87,6 +90,7 @@ def _service(sans_interaction=False):
         pass
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
+    from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from googleapiclient.discovery import build
 
@@ -94,11 +98,14 @@ def _service(sans_interaction=False):
     fichier_token = _chemin("agenda.token", "google_token.json")
 
     creds = None
-    if fichier_token.exists():
+    if fichier_token.exists() and not reautoriser:
         creds = Credentials.from_authorized_user_file(str(fichier_token), SCOPES)
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError:       # jamais de navigateur au milieu d'une reponse vocale
+                raise RuntimeError(ACCES_GOOGLE_EXPIRE) from None
         else:
             if sans_interaction:
                 raise RuntimeError(

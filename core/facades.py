@@ -23,7 +23,7 @@ facade("maison", "Pilote la maison : lumieres, ambiances, appareils connectes.",
     "google_luminosite": "google_home_luminosite",
 })
 
-facade("media", "Musique, video et son : jouer, controler, identifier.", {
+facade("media", "Musique, video et son : jouer, creer ou proposer une playlist, controler, identifier.", {
     "jouer": "lire_musique",
     "arreter": "arreter_musique",
     "en_cours": "musique_en_cours",

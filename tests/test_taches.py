@@ -57,7 +57,8 @@ class StockageTest(Base):
 
 class OutilsTest(Base):
     def test_ajout_affichage_cocher(self):
-        self.assertIn("Tu as 1 element a faire", tt.ajouter_tache("appeler le dentiste"))
+        self.assertEqual(tt.ajouter_tache("appeler le dentiste"),
+                         "C'est dans ta liste de tâches : appeler le dentiste.")
         tt.ajouter_tache("poster le courrier")
         tt.ajouter_tache("du lait", "courses")
         texte = tt.afficher_taches()
@@ -69,7 +70,7 @@ class OutilsTest(Base):
 
     def test_rappel_avec_heure_honnete(self):
         texte = tt.ajouter_tache("payer le loyer (demain à 9h)")
-        self.assertIn("je ne sais pas encore te le rappeler a une heure precise", texte)
+        self.assertIn("seulement dans ta liste", texte)
 
     def test_plusieurs_correspondances_demande_lequel(self):
         tt.ajouter_tache("appeler maman")
@@ -108,8 +109,6 @@ class RoutageTest(Base):
         cas = {
             "ajoute appeler le dentiste à ma liste de tâches": ("ajouter_tache", {"texte": "appeler le dentiste", "liste": "taches"}),
             "mets du lait sur ma liste de courses": ("ajouter_tache", {"texte": "du lait", "liste": "courses"}),
-            "rappelle-moi de poster le courrier": ("ajouter_tache", {"texte": "poster le courrier", "liste": "taches"}),
-            "rappelle-moi demain à 9h de payer le loyer": ("ajouter_tache", {"texte": "payer le loyer (demain à 9h)", "liste": "taches"}),
             "note que le code du portail est 1234": ("noter", {"contenu": "le code du portail est 1234", "categorie": "notes"}),
             "note cette idée : une vidéo sur les drones": ("noter", {"contenu": "une vidéo sur les drones", "categorie": "idees"}),
             "qu'est-ce que j'ai à faire ?": ("afficher_taches", {"liste": ""}),

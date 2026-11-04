@@ -89,6 +89,22 @@
                   max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
   .puce.lecture.pause { border-color: var(--bord-fort); color: var(--texte-2); }
   .barre .droite { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+  .cerveau { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--texte-3); }
+  .cerveau .nom.actif { color: var(--texte); font-weight: 600; }
+  .cerveau-curseur {
+    position: relative; width: 44px; height: 24px; padding: 0; cursor: pointer;
+    border: 1px solid var(--bord-fort); border-radius: 12px; background: var(--surface-2);
+    transition: border-color .15s, background .15s;
+  }
+  .cerveau-curseur::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--texte-2); transition: transform .2s, background .2s;
+  }
+  .cerveau-curseur[aria-checked="true"] { border-color: var(--accent-bord); background: var(--accent-doux); }
+  .cerveau-curseur[aria-checked="true"]::after { transform: translateX(20px); background: var(--accent); }
+  .cerveau-curseur:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cerveau-curseur:disabled { opacity: .45; cursor: progress; }
+  @media (prefers-reduced-motion: reduce) { .cerveau-curseur, .cerveau-curseur::after { transition: none; } }
   .horloge { text-align: right; line-height: 1.25; }
   .horloge .heure { font-size: 17px; font-weight: 500; color: var(--texte); }
   .horloge .date { font-size: 12px; color: var(--texte-3); }
@@ -894,6 +910,12 @@
       <span class="puce demo" id="puceDemo">Démo · rien n'est réel</span>
     </div>
     <div class="droite">
+      <div class="cerveau" title="Local : la conversation reste sur le PC. Cloud : plus rapide, le sensible reste sur le PC.">
+        <span class="nom" id="cerveauLocal">Local</span>
+        <button class="cerveau-curseur" id="cerveauCurseur" type="button" role="switch"
+          aria-checked="false" aria-label="Cerveau de Jarvis : local ou cloud"></button>
+        <span class="nom" id="cerveauCloud">Cloud</span>
+      </div>
       <div class="horloge">
         <div class="heure mono" id="vHeure">--:--:--</div>
         <div class="date" id="vDate">—</div>
@@ -2690,9 +2712,21 @@ function actualiserModelesCloud() {
     (CONTROLES.cloud.courants[fournisseur] || {})[profil] || (modeles[0] || {}).nom || "";
 }
 
+function afficherCerveau(c) {
+  if (!c) return;
+  const cloud = c.position === "cloud";
+  $("cerveauLocal").textContent = c.local || "Local";
+  $("cerveauCloud").textContent = c.cloud || "Cloud";
+  $("cerveauLocal").classList.toggle("actif", !cloud);
+  $("cerveauCloud").classList.toggle("actif", cloud);
+  $("cerveauCurseur").setAttribute("aria-checked", String(cloud));
+  $("cerveauCurseur").disabled = !c.cloud_possible && !cloud;
+}
+
 function afficherControles(d) {
   CONTROLES = d;
   $("controleActif").textContent = "Actif : " + (d.modele_actif || "inconnu");
+  afficherCerveau(d.cerveau);
   document.querySelectorAll("#controleModes [data-mode]").forEach((b) => {
     b.classList.toggle("actif", b.dataset.mode === d.mode);
     b.setAttribute("aria-pressed", String(b.dataset.mode === d.mode));
@@ -2849,6 +2883,15 @@ if (location.protocol !== "file:") {
   setInterval(() => actualiserSpotify(false), 12000);
 }
 
+$("cerveauCurseur").addEventListener("click", async (e) => {
+  const bouton = e.currentTarget;
+  const valeur = bouton.getAttribute("aria-checked") === "true" ? "local" : "cloud";
+  bouton.disabled = true;
+  await envoyerControle({action: "cerveau", valeur});
+  await chargerControles(true);          // en cas de refus, le curseur revient a sa place
+  bouton.disabled = false;
+});
+if (location.protocol !== "file:") chargerControles(true);
 $("ouvrirControle").addEventListener("click", () => ouvrirFermerControles());
 $("fermerControle").addEventListener("click", () => ouvrirFermerControles(false));
 $("voile").addEventListener("click", () => ouvrirFermerControles(false));

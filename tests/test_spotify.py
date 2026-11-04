@@ -19,13 +19,14 @@ class SpotifyOutilsTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from tools import lecteur
-        with tempfile.TemporaryDirectory() as dossier,                 patch.object(lecteur, "FICHIER_PLAYLISTS", Path(dossier) / "p.json"),                 patch("tools.spotify._configure", return_value=False):
+        with tempfile.TemporaryDirectory() as dossier,                 patch.object(lecteur, "FICHIER_PLAYLISTS", Path(dossier) / "p.json"),                 patch.object(lecteur, "lire_playlist"), patch("tools.spotify._proposer_morceaux", return_value=[]), patch("tools.spotify._configure", return_value=False):
             res = spotify.creer_playlist(nom="Test", morceaux=["Track 1"])
             self.assertIn("playlist locale", res)
             self.assertEqual([t["recherche"] for t in lecteur.playlists_locales()[-1]["pistes"]], ["Track 1"])
 
     def test_creer_playlist_sans_morceaux(self):
         with patch("tools.spotify._configure", return_value=True), \
+             patch("tools.spotify._proposer_morceaux", return_value=[]), \
              patch("tools.spotify._chercher_morceaux_par_theme", return_value=[]):
             res = spotify.creer_playlist(nom="Test", morceaux=[])
             self.assertIn("trouver de morceaux", res)

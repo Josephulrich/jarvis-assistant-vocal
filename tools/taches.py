@@ -13,6 +13,7 @@ import re
 import time
 
 from core import taches as t
+from core.rappels_phrase import comprendre
 from core.registre import outil
 from core.util import sans_accents
 from tools.lecteur import console
@@ -27,8 +28,8 @@ MAX_DIT = 8
 _HEURE = re.compile(r"\b(demain|apres demain|ce soir|ce matin|cet apres midi|cette nuit|lundi|mardi|"
                     r"mercredi|jeudi|vendredi|samedi|dimanche|a midi|a minuit|dans \d+ (?:minutes?|heures?|"
                     r"jours?)|a \d{1,2} ?h|\d{1,2} ?h ?\d{0,2}|la semaine prochaine)\b")
-_NOMS_LISTES = {"taches": "ta liste de taches", "courses": "ta liste de courses",
-                "idees": "tes idees", "notes": "tes notes"}
+_NOMS_LISTES = {"taches": "ta liste de tâches", "courses": "ta liste de courses",
+                "idees": "tes idées", "notes": "tes notes"}
 
 
 def _nom(liste):
@@ -75,8 +76,8 @@ def _cible(texte="", numero=0, type=None, action=""):
 @outil(
     nom="ajouter_tache",
     description="Ajoute une tache a une liste locale (taches par defaut, ou courses...). Pour "
-                "'ajoute X a ma liste de taches', 'rappelle-moi de faire X' (sans heure), 'mets du "
-                "lait sur ma liste de courses'.",
+                "'ajoute X a ma liste de taches', 'mets du lait sur ma liste de courses'. "
+                "Pour 'rappelle-moi...', utilise creer_rappel.",
     parametres={
         "type": "object",
         "properties": {
@@ -94,10 +95,11 @@ def ajouter_tache(texte: str = "", liste: str = "taches", **autres) -> str:
         return "Qu'est-ce que je dois ajouter ?"
     console(f"TACHE AJOUTEE ({e.liste}) : {e.texte}")
     n = len(t.elements("tache", e.liste))
-    message = f"C'est ajoute a {_nom(e.liste)} : {e.texte}. Tu as {n} element{'s' if n > 1 else ''} a faire."
+    message = f"C'est dans {_nom(e.liste)} : {e.texte}."
+    if n > 1:
+        message += f" Ça t'en fait {n}."
     if _HEURE.search(sans_accents(e.texte.lower())):
-        message += (" Attention : je ne sais pas encore te le rappeler a une heure precise, je l'ai "
-                    "seulement mis dans ta liste.")
+        message += " C'est seulement dans ta liste : pour que je te le dise, demande-moi de te le rappeler."
     return message
 
 
@@ -266,18 +268,6 @@ def _numero(fin):
     return n
 
 
-_MOTS_TEMPS = {"demain", "apres", "ce", "cet", "cette", "soir", "matin", "midi", "minuit", "nuit",
-               "a", "vers", "h", "heure", "heures", "minute", "minutes", "jour", "jours", "dans", "la",
-               "semaine", "prochaine", "prochain", "lundi", "mardi", "mercredi", "jeudi", "vendredi",
-               "samedi", "dimanche", "aujourd", "hui", "tout", "a l"}
-
-
-def _est_moment(texte):
-    """« demain a 9h », « lundi », « ce soir vers 20h » : uniquement des mots de temps."""
-    mots = re.sub(r"[^a-z0-9]+", " ", sans_accents(str(texte).lower())).split()
-    return bool(mots) and all(m in _MOTS_TEMPS or re.fullmatch(r"\d{1,2}(h\d{0,2})?", m) for m in mots)
-
-
 def _liste_de(fragment):
     f = fragment or ""
     if "course" in f:
@@ -288,9 +278,38 @@ def _liste_de(fragment):
     return "taches"
 
 
+def router_rappel(phrase, piece=""):
+    """Avant tous les autres routeurs : « rappelle-moi de regarder l'agenda ce soir » est un
+    rappel, pas une lecture de l'agenda."""
+    if piece:
+        return None
+    original = re.sub(r"^\s*(hey\s+)?jarvis[\s,:]*", "", str(phrase or "").strip(), flags=re.I)
+    base = sans_accents(original.lower())
+    texte = " ".join(re.sub(r"[^a-z0-9]+", " ", base).split())
+    # « rappelle-moi X » (mais « rappelle-moi ce qu'on a dit » est une question a la memoire).
+    m = re.match(r"\s*(?:(?:tu )?(?:peux|pourrais)(?: tu)? |peux-tu |pense a |n'oublie pas de |n oublie pas de )?"
+                 r"(?:me )?(?:rappelle[- ]moi|rappeler|previens[- ]moi|prevenir|fais[- ]moi penser|"
+                 r"n'oublie pas|n oublie pas|il faut que je pense)"
+                 r"\s+(?:de |d'|d |a |à |que je dois |qu'il faut |que )?(.+)", base)
+    if m and not re.match(r"(?:ce qu|ce dont|qui |quand |comment |pourquoi |ou |combien |quel)", m.group(1)):
+        demande = comprendre(original[m.start(1):m.end(1)].strip(" ,.:;!?"))
+        return "creer_rappel", {"texte": demande["texte"], "repetition": demande["repetition"],
+                                "quand": demande["quand"].isoformat() if demande["quand"] else ""}
+    if re.search(r"\b(quels sont|donne|dis|lis|montre|liste)( moi)? (mes|les) rappels\b|^mes rappels$", texte):
+        return "mes_rappels", {}
+    m = re.match(r"(?:annule|supprime|enleve|retire|arrete)(?: moi)? (?:le |mon |les |mes )?rappels?"
+                 r"(?: de| du| des| d| pour)? (.+)|arrete de me rappeler(?: de| d)? (.+)", texte)
+    if m:
+        return "annuler_rappel", {"texte": m.group(1) or m.group(2)}
+    return None
+
+
 def router_taches(phrase, piece=""):
     if piece:
         return None
+    route = router_rappel(phrase)
+    if route:
+        return route
     original = re.sub(r"^\s*(hey\s+)?jarvis[\s,:]*", "", str(phrase or "").strip(), flags=re.I)
     base = sans_accents(original.lower())          # meme longueur que l'original : on y decoupe
     texte = " ".join(re.sub(r"[^a-z0-9]+", " ", base).split())
@@ -305,16 +324,6 @@ def router_taches(phrase, piece=""):
                  r"((?:ma |la |mes |les )?(?:liste|todo|to do|taches|courses)[\w' ]*)\s*[.!?]?$", base)
     if m:
         return "ajouter_tache", {"texte": morceau(m, 1), "liste": _liste_de(m.group(2))}
-    # « rappelle-moi de X », « n'oublie pas que je dois X » (sans heure : dans la liste).
-    m = re.match(r"\s*(?:rappelle[- ]moi|fais[- ]moi penser|n'oublie pas|n oublie pas|il faut que je pense)"
-                 r"\s+(?:de |d'|d |a |à |que je dois |qu'il faut |que )?(.+)", base)
-    if m:
-        tache = morceau(m, 1)
-        # « demain a 9h de payer le loyer » -> « payer le loyer (demain a 9h) ».
-        quand = re.match(r"(.{2,40}?)\s+(?:de |d'|d’)(.+)", tache)
-        if quand and _est_moment(quand.group(1)):
-            tache = f"{quand.group(2).strip()} ({quand.group(1).strip()})"
-        return "ajouter_tache", {"texte": tache, "liste": "taches"}
     # Noter : « note que X », « prends note : X », « note cette idee : X ».
     m = re.match(r"\s*(?:prends note|note|retiens)(?: bien)?\s*(?:que |qu'|:|,)?\s*(cette idee|une idee)?\s*[:,]?\s*(.+)", base)
     if m and not re.match(r"\s*(?:note|notes)\s+(?:du|de|sur)\s", base) and len(m.group(2).split()) >= 2:

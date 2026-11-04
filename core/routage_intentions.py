@@ -176,6 +176,9 @@ def decider_prioritaire(phrase: str, piece: str = "") -> Decision | None:
     for p in phrases_a_tester:
         for module, fonction in (
             ("tools.identite", "router_identite"),     # « qui t'a cree ? » : jamais le LLM
+            ("tools.taches", "router_rappel"),         # « rappelle-moi... » prime sur son contenu
+            ("tools.brief", "router_bilan"),           # « le bilan de ma journee »
+            ("tools.api_en_ligne", "router_api"),      # Tempo, change, F1 : donnees reelles, jamais de tete
             ("tools.diagnostic", "router_diagnostic"),  # « etat des systemes ? » : instantane
             ("tools.lecteur", "router_playlist_locale"),  # « joue ma playlist Travail » (locale)
             ("tools.spotify", "router_creation_playlist"),  # « crée une playlist » : avant le LLM
@@ -341,7 +344,7 @@ _DOMAINES = (
     (("obs", "stream", "direct", "replay", "scene", "enregistrement"), {"obs", "scenes"}),
     (("memoire", "souviens", "rappelle toi", "oublie"), {"memoire"}),
     (("note", "notes", "idee", "pense bete", " tache", "taches", "todo", "liste de", "a faire",
-      "rappelle moi", "j ai fini", "coche"), {"notes", "taches"}),
+      "rappelle moi", "rappel", "j ai fini", "coche"), {"notes", "taches", "rappels"}),
     (("mode hybride", "mode qualite", "mode local", "mode cloud"),
      {"budget", "modes"}),
     (("budget", "cout", "depense", "consommation api"), {"budget"}),
@@ -406,7 +409,7 @@ def modules_pour_phrase(phrase: str) -> set[str] | None:
     if modules:
         # Ces outils transverses sont petits et fréquemment nécessaires après une
         # action spécialisée (réponse, changement de mode, état des tâches).
-        modules.update({"reponses"})
+        modules.update({"reponses", "atelier", "api_en_ligne"})
         return modules
 
     mots = set(normalise.split())
@@ -420,5 +423,6 @@ def modules_pour_phrase(phrase: str) -> set[str] | None:
     _MQ = ("qui", "quoi", "pourquoi", "quand", "comment", "combien", "quel", "quelle", "quels", "quelles", "est ce que", "sais tu")
     if "?" in str(phrase or "") or any(f" {mq} " in enveloppe or normalise.startswith(f"{mq} ") for mq in _MQ):
         if "comment ca va" not in normalise and "comment vas tu" not in normalise and "ca va" not in normalise:
-            return {"web", "reponses"}
+            # L'atelier pour ce qu'aucun outil ne sait faire, les services en ligne pour le reste.
+            return {"web", "reponses", "atelier", "api_en_ligne"}
     return set()

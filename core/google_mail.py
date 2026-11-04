@@ -22,6 +22,12 @@ def service(adresse, reautoriser=False, sans_interaction=False):
     if not reautoriser and adresse.casefold() in _SERVICES:
         return _SERVICES[adresse.casefold()]
 
+    try:
+        import truststore
+        truststore.inject_into_ssl()   # antivirus qui inspecte les connexions HTTPS
+    except Exception:
+        pass
+    from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -39,7 +45,10 @@ def service(adresse, reautoriser=False, sans_interaction=False):
             str(fichier_jeton), SCOPES)
 
     if credentials and credentials.expired and credentials.refresh_token:
-        credentials.refresh(Request())
+        try:
+            credentials.refresh(Request())
+        except RefreshError:           # jeton expire : on repasse par l'autorisation
+            credentials = None
 
     if not credentials or not credentials.valid or not credentials.has_scopes(SCOPES):
         if sans_interaction:

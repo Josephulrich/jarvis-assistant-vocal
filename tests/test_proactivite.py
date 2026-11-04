@@ -41,6 +41,31 @@ class ProactiviteTest(unittest.TestCase):
         self.assertEqual([appel.args[0] for appel in parler.call_args_list],
                          ["Brief matin", "Brief soir"])
 
+    def test_actif_mais_ni_brief_ni_bilan_sans_demande(self):
+        valeurs = {"proactivite.actif": True, "proactivite.preparer_reunions": False}
+        with patch.object(proactivite, "reglage",
+                          side_effect=lambda cle, defaut=None: valeurs.get(cle, defaut)), \
+                patch.object(proactivite, "_brief_matin") as matin, \
+                patch.object(proactivite, "_brief_soir") as soir, \
+                patch.object(proactivite, "_parler") as parler:
+            for heure in (9, 21):
+                proactivite.executer_cycle(dt.datetime(2026, 11, 4, heure, 0).astimezone())
+        matin.assert_not_called()
+        soir.assert_not_called()
+        parler.assert_not_called()
+
+    def test_bilan_ne_pretend_pas_avoir_lu_un_agenda_illisible(self):
+        with patch("tools.agenda._chemin") as chemin,                 patch("tools.agenda.evenements_entre", side_effect=RuntimeError("jeton expire")),                 patch("core.taches.elements", return_value=[]):
+            chemin.return_value.exists.return_value = True
+            texte = proactivite.bilan_journee()
+        self.assertIn("pas pu lire ton agenda", texte)
+        self.assertNotIn("rien de prévu", texte)
+
+    def test_bilan_sur_demande(self):
+        from core.routage_intentions import decider_prioritaire
+        for phrase in ("Fais-moi le bilan de ma journée", "le point sur ma journée"):
+            self.assertEqual(decider_prioritaire(phrase).outil, "bilan_journee")
+
     def test_mode_desactive_ne_lance_aucune_lecture(self):
         with patch.object(proactivite, "reglage", return_value=False), \
                 patch.object(proactivite, "_brief_matin") as matin, \

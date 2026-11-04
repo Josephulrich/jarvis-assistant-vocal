@@ -37,9 +37,15 @@ Regles :
   circuit » est un schema.
 - « aucun » : l'assistant repond lui-meme, sans agir sur rien : culture, explication,
   redaction, code, traduction, conseil, conversation.
-- Une question sur un fait recent ou qui change avec le temps : chercher_web.
-- prive = true seulement si la demande porte sur les mails, messages, agenda, finances, notes,
-  fichiers, documents ou la vie privee de l'utilisateur.
+- Une question sur un fait recent ou qui change avec le temps : chercher_web, sauf si
+  interroger_api couvre le sujet (anime, series, jeux, livres, Tempo, air, recettes, change, science).
+- Une tache a calculer ou a produire qu'aucun outil ne couvre (dates, conversion, traitement de
+  texte ou de donnees, fichier Excel, Word ou PDF, QR code) : atelier_python, jamais « aucun ».
+- Une demande de musique ou de playlist, meme vague (« une playlist pour travailler », « propose-moi
+  de la musique »), est une action : l'outil media, pas une conversation.
+- prive = true seulement si la demande porte sur les donnees de l'utilisateur : ses mails, messages,
+  agenda, finances, notes, fichiers, documents ou sa vie privee. Creer un PDF, un tableau ou un
+  document sur un sujet general n'est pas prive.
 
 Outils :
 {catalogue}
@@ -127,6 +133,9 @@ def choisir(phrase, historique=()):
     prive_certain = tri_cloud.marqueur_prive(phrase)
     modele = str(reglage("ollama.modele", "") if prive_certain
                  else reglage("aiguilleur.modele", "gemma4:cloud") or "")
+    from core.llm import est_cloud
+    if est_cloud(modele) and not reglage("ollama.cerveau_cloud", False):
+        return None                            # curseur sur local : la phrase ne part pas au cloud
     catalogue = _catalogue(prives_seulement=prive_certain)
     contexte = _contexte(list(historique))
     for essai in (1, 2):                       # un modele cloud rend parfois une reponse vide

@@ -307,6 +307,8 @@ def _libelle_modele_actif():
 
     mode = mode_actuel()
     if mode == "local":
+        if reglage("ollama.cerveau_cloud", False):
+            return f"Ollama · {reglage('ollama.modele_cloud', '')}"
         return f"Ollama · {reglage('ollama.modele', 'qwen2.5:7b')}"
 
     from core import cloud
@@ -403,6 +405,7 @@ def _etat_controles():
             "moteurs": ["auto", "elevenlabs", "piper", "kokoro", "windows"],
             "modeles_elevenlabs": ["eleven_flash_v2_5", "eleven_multilingual_v2"],
         },
+        "cerveau": panneau.etat_cerveau(),
         "panneau_url": f"http://127.0.0.1:{int(reglage('serveur.port', 8790))}/panneau",
     }
 
@@ -414,6 +417,8 @@ def _appliquer_controle(donnees):
     action = str((donnees or {}).get("action", "")).strip().lower()
     if action == "mode":
         resultat = panneau._definir_reglage("mode", donnees.get("valeur", ""))
+    elif action == "cerveau":
+        resultat = panneau.definir_cerveau(donnees.get("valeur", ""))
     elif action == "modele_local":
         resultat = panneau._definir_actif("local", str(donnees.get("modele", "")).strip())
     elif action == "modele_cloud":

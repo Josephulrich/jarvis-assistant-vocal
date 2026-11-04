@@ -14,9 +14,13 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
 
+from core.api_erreurs import ReponseDirecte
 from core.config import reglage
+from core.journal import obtenir
 from core.registre import outil
 from core.util import sans_accents
+
+LOG = obtenir()
 
 MAIL_ADRESSE = reglage("mail.adresse", "")
 MAIL_IMAP_SERVEUR = reglage("mail.serveur_imap", "imap.gmail.com")
@@ -111,6 +115,20 @@ def router_mail(phrase, piece=""):
     }:
         return "lire_mails", {"nombre": 10}
     return None
+
+
+_FOURNISSEURS = "gmail|googlemail|yahoo|hotmail|outlook|live|icloud|orange|free|sfr|laposte|wanadoo|proton|protonmail"
+_ADRESSE_VALIDE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)
+
+
+def reparer_adresse(dictee):
+    """Une adresse dictee : « arobase », « point », et le @ que Whisper perd souvent."""
+    adresse = re.sub(r"\s+(?:arobase|arrobase|at)\s+", "@", f" {dictee} ".lower())
+    adresse = re.sub(r"\s+point\s+", ".", adresse)
+    adresse = "".join(adresse.split())
+    if "@" not in adresse:
+        adresse = re.sub(rf"(?<=[\w.])({_FOURNISSEURS})\.", r"@\1.", adresse, count=1)
+    return adresse
 
 
 def _mail_configure():
@@ -444,9 +462,14 @@ def preparer_mail(destinataire: str, sujet: str, corps: str) -> str:
     """Prepare un brouillon de mail SANS l'envoyer, et le lit pour validation."""
     if not _mail_configure():
         return "La messagerie n'est pas configuree."
+    destinataire = reparer_adresse(destinataire)
+    if not _ADRESSE_VALIDE.fullmatch(destinataire):
+        # Dit tel quel : sinon le modele part chercher l'adresse sur le web.
+        return ReponseDirecte(f"L'adresse « {destinataire} » n'est pas valide, je n'ai rien préparé. "
+                              "Redis-la en disant bien « arobase » et « point », ou écris-la.")
     _BROUILLON.clear()
     _BROUILLON.update({
-        "destinataire": destinataire.strip(),
+        "destinataire": destinataire,
         "sujet": sujet.strip(),
         "corps": corps.strip(),
     })
@@ -548,7 +571,9 @@ def envoyer_mail() -> str:
         _BROUILLON.clear()
         return f"Mail envoye a {destinataire}."
     except Exception as e:
-        return f"Echec de l'envoi : {e}"
+        LOG.warning("envoi du mail : %s", type(e).__name__)
+        return ReponseDirecte("Échec de l'envoi : le serveur de mail n'a pas accepté le message. "
+                              "Ton brouillon est gardé, tu peux réessayer dans un moment.")
 
 
 def _annonce_corbeille(args):

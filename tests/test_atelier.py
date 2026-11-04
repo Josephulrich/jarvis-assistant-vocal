@@ -45,8 +45,20 @@ class ExecutionTest(unittest.TestCase):
     def test_docker_arrete(self):
         refus = SimpleNamespace(returncode=1, stderr=b"error during connect: open //./pipe/docker")
         with mock.patch("shutil.which", return_value="docker"), \
-                mock.patch("subprocess.run", return_value=refus):
-            self.assertEqual(atelier.pret(), (False, "Docker Desktop n'est pas demarre."))
+                mock.patch("subprocess.run", return_value=refus) as run:
+            self.assertEqual(atelier.pret(), (False, "Docker Desktop n'a pas demarre."))
+        self.assertIn(["docker", "desktop", "start"], [appel.args[0] for appel in run.call_args_list])
+
+    def test_docker_ferme_est_demarre(self):
+        refus = SimpleNamespace(returncode=1, stderr=b"error during connect: open //./pipe/docker")
+        ok = SimpleNamespace(returncode=0, stderr=b"")
+        with mock.patch("shutil.which", return_value="docker"), \
+                mock.patch("subprocess.run", side_effect=[refus, ok, ok]):
+            self.assertEqual(atelier.pret(), (True, ""))
+
+    def test_atelier_visible_quand_aucun_outil_ne_convient(self):
+        from core.routage_intentions import modules_pour_phrase
+        self.assertIn("atelier", modules_pour_phrase("Quel jour tombera le 25 decembre 2030 ?"))
 
     def _executer(self, code, retour):
         appels = []

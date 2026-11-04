@@ -25,7 +25,7 @@ class RechercheWebTest(unittest.TestCase):
                     "body": "La cérémonie s’est déroulée hier.",
                 }]
 
-        with patch.dict(sys.modules, {"ddgs": SimpleNamespace(DDGS=FakeDDGS)}):
+        with patch.dict(sys.modules, {"ddgs": SimpleNamespace(DDGS=FakeDDGS)}),                 patch("core.anonymat.actif", return_value=False):
             resultat = web.chercher_web("Ballon d'Or 2026")
 
         self.assertIn("Résultat récent", resultat)

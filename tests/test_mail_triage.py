@@ -377,7 +377,7 @@ class LectureMailTest(unittest.TestCase):
                 patch.object(mail, "MAIL_ADRESSE", "moi@example.com"), \
                 patch.object(mail, "MAIL_MOT_DE_PASSE", ""), \
                 patch.object(mail.smtplib, "SMTP_SSL") as smtp:
-            self.assertIn("Echec de l'envoi", mail.envoyer_mail())
+            self.assertIn("Échec de l'envoi", mail.envoyer_mail())
         smtp.assert_not_called()
         mail._BROUILLON.clear()
 
@@ -389,7 +389,7 @@ class LectureMailTest(unittest.TestCase):
         with patch.object(mail, "MAIL_ADRESSE", "moi@example.com"), \
                 patch.object(mail, "MAIL_MOT_DE_PASSE", "secret"), \
                 patch.object(mail.smtplib, "SMTP_SSL") as smtp:
-            self.assertIn("Echec de l'envoi", mail.envoyer_mail())
+            self.assertIn("Échec de l'envoi", mail.envoyer_mail())
         smtp.assert_not_called()
         mail._BROUILLON.clear()
 

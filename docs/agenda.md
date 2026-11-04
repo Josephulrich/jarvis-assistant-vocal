@@ -143,3 +143,21 @@ loopstr:
 
 Jarvis actualise ce flux avec un cache de 15 minutes et peut ajouter les
 échéances de la semaine au brief du matin.
+
+## Si l'accès expire chaque semaine
+
+Tant que l'application Google est en mode **Test**, Google annule l'accès au bout de sept jours. Pour
+que cela s'arrête :
+
+1. Ouvre la [Google Auth Platform](https://console.cloud.google.com/auth/audience) de ton projet.
+2. Dans **Audience**, clique sur **Publier l'application**, puis confirme. Aucune vérification n'est
+   nécessaire pour ton seul usage.
+3. Lance, une seule fois, la commande qui renouvelle l'agenda et Gmail :
+
+   ```powershell
+   uv run python -m tools.google_auth
+   ```
+
+Google affiche « application non validée » : choisis **Paramètres avancés**, puis **Accéder à**. C'est
+normal pour une application que tu as créée toi-même.
+

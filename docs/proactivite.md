@@ -4,6 +4,11 @@ Le planificateur local peut vocaliser un brief à 8 h 30, un bilan à 20 h 30 et
 préparer un rendez-vous dans les quinze minutes qui précèdent. Les horaires et
 l'avance du rendez-vous sont réglables dans `config.yaml`.
 
+Le brief et le bilan ne sont jamais dits d'eux-mêmes, sauf si tu actives
+`brief_matin` ou `brief_soir` : sinon, ils viennent quand tu demandes « fais-moi un
+brief », « fais-moi le bilan de ma journée » ou « trie mes mails ». Une fois activés,
+ils sont rattrapés jusqu'à deux heures après leur horaire, y compris au lancement.
+
 Tout est désactivé par défaut. Pour l'activer :
 
 ```yaml
@@ -40,3 +45,37 @@ des mails n'est pas envoyé au fournisseur cloud. Le bilan du soir annonce les
 Les annonces sont mémorisées dans `donnees/proactivite.sqlite` pour éviter les
 répétitions après un redémarrage. Le planificateur s'exécute seulement pendant
 que Jarvis tourne.
+
+## Rappels et routine
+
+Les rappels marchent même si `proactivite.actif` vaut `false`.
+
+| Tu dis | Ce que fait Jarvis |
+|---|---|
+| « rappelle-moi demain à 9h de payer le loyer » | rappel unique à cette heure |
+| « rappelle-moi dans 20 minutes de sortir le gâteau » | rappel unique, heure calculée |
+| « rappelle-moi de poster le courrier » | choisit le prochain moment (9 h, 12 h 30, 15 h, 19 h), au moins une heure plus tard, et le dit |
+| « rappelle-moi de prendre mes vitamines tous les jours à 8h » | rappel répété |
+| « rappelle-moi de sortir les poubelles chaque mardi soir » | rappel répété sur ces jours |
+| « rappelle-moi de m'étirer toutes les 2 heures » | répété entre 9 h et 22 h |
+| « quels sont mes rappels ? » | les lit |
+| « arrête de me rappeler de boire » | annule le rappel |
+
+Un rappel n'interrompt pas un échange en cours : il est dit juste après. Un rappel
+unique manqué (Jarvis éteint) est dit au retour. Un rappel répété manqué depuis plus
+de deux heures se tait et attend sa prochaine occurrence.
+
+La routine santé, facultative, se déclare dans `config.yaml` :
+
+```yaml
+proactivite:
+  routine_sante:
+    - {texte: "il est l'heure d'aller dormir", heure: "23:30"}
+    - {texte: "boire un verre d'eau", toutes_minutes: 180}
+```
+
+Ces rappels sont discrets : ils ne sont dits que si le clavier ou la souris ont servi
+dans les quinze dernières minutes, pour ne pas parler dans une pièce vide ni réveiller
+quelqu'un. Ils sont posés une seule fois : annulés à la voix, ils ne reviennent pas.
+Pour changer une heure, annule le rappel, puis modifie son texte dans `config.yaml`.
+Ces rappels sont de simples habitudes, pas des conseils médicaux. Rien ne quitte le PC.

@@ -124,13 +124,13 @@ class RappelsTests(Isolation):
 
     def test_rappel_manque_annonce_comme_tel(self):
         ancien = {"quand": MAINTENANT - dt.timedelta(hours=3), "texte": "sortir le chien"}
-        self.assertIn("Rappel manqué", rappels.annonce(ancien, MAINTENANT))
+        self.assertIn("Je n'étais pas là", rappels.annonce(ancien, MAINTENANT))
         recent = {"quand": MAINTENANT - dt.timedelta(minutes=1), "texte": "sortir le chien"}
-        self.assertEqual(rappels.annonce(recent, MAINTENANT), "Rappel : sortir le chien.")
+        self.assertIn("sortir le chien", rappels.annonce(recent, MAINTENANT))
 
     def test_outil_refuse_une_date_passee(self):
         from tools import rappels as outils
-        self.assertIn("deja passee", outils.creer_rappel("2020-01-01T10:00:00", "trop tard"))
+        self.assertIn("déjà passée", outils.creer_rappel("2020-01-01T10:00:00", "trop tard"))
         self.assertEqual(rappels.a_venir(), [])
 
     def test_outil_refuse_une_date_illisible(self):
@@ -140,9 +140,9 @@ class RappelsTests(Isolation):
     def test_outil_programme_et_annule(self):
         from tools import rappels as outils
         futur = (dt.datetime.now() + dt.timedelta(days=2)).replace(microsecond=0).isoformat()
-        self.assertIn("C'est note", outils.creer_rappel(futur, "appeler le medecin"))
+        self.assertIn("appeler le medecin", outils.creer_rappel(futur, "appeler le medecin"))
         self.assertIn("appeler le medecin", outils.mes_rappels())
-        self.assertIn("1 rappel", outils.annuler_rappel("medecin"))
+        self.assertIn("annulé", outils.annuler_rappel("medecin"))
         self.assertEqual(rappels.a_venir(), [])
 
     def test_annonce_marquee_seulement_si_elle_a_ete_dite(self):
@@ -152,7 +152,7 @@ class RappelsTests(Isolation):
         self.assertEqual(len(rappels.dus(MAINTENANT)), 1)
         with patch.object(proactivite, "_voix_prete", return_value=True),                 patch.object(proactivite, "_parler") as parler:
             proactivite.annoncer_rappels(MAINTENANT)
-        parler.assert_called_once_with("Rappel : appeler.")
+        self.assertIn("appeler", parler.call_args.args[0])
         self.assertEqual(rappels.dus(MAINTENANT), [])
 
     def test_pas_d_annonce_si_la_voix_n_est_pas_prete(self):

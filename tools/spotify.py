@@ -8,6 +8,7 @@ N1/N2 (écriture dans TA playlist). Non exposé au MCP par défaut. Voir docs/sp
 """
 import base64
 import json
+import logging
 import os
 import random
 import re
@@ -26,6 +27,8 @@ import requests
 from core.config import reglage
 from core.registre import outil
 from core.util import sans_accents
+
+LOG = logging.getLogger("jarvis.spotify")
 
 _RACINE = Path(__file__).resolve().parent.parent
 _API = "https://api.spotify.com/v1"
@@ -626,6 +629,7 @@ def router_creation_playlist(phrase: str, piece: str = ""):
         "nom": nom,
         "morceaux": _extraire_morceaux_evidents(p, theme),
         "description": f"Playlist créée par Jarvis : {theme or nom}",
+        "theme": theme or nom,
     }
 
 
@@ -910,43 +914,47 @@ def _chercher_morceaux_par_theme(theme: str, nb_max: int = 30) -> list:
     return []
 
 
-@outil(
-    nom="creer_playlist",
-    description="Crée une nouvelle playlist sur le compte Spotify et y ajoute une liste de morceaux / titres / chansons. "
-                "Idéal pour les demandes comme « crée une playlist avec 30 openings d'animé », « crée une playlist rock », "
-                "« fais-moi une playlist avec tel et tel morceau ». "
-                "Donne à 'morceaux' la liste des titres (et éventuellement artistes) à rechercher et ajouter.",
-    parametres={
+CONSIGNE_PLAYLIST = (
+    "Tu es un programmateur musical au gout sur. On te donne un theme, une ambiance ou un "
+    "moment : compose la playlist. Uniquement des morceaux qui existent vraiment, avec leur "
+    "artiste exact. Varie les artistes, soigne l'enchainement, evite les doublons. "
+    "Reponds en JSON : {\"morceaux\": [{\"titre\": \"...\", \"artiste\": \"...\"}]}.")
+SCHEMA_PLAYLIST = {
+    "type": "object",
+    "properties": {"morceaux": {"type": "array", "items": {
         "type": "object",
-        "properties": {
-            "nom": {
-                "type": "string",
-                "description": "Nom de la playlist à créer sur Spotify (ex: 'Top Openings Anime', 'Sélection Rock').",
-            },
-            "morceaux": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Liste des morceaux à ajouter (titres ou 'Titre - Artiste').",
-            },
-            "description": {
-                "type": "string",
-                "description": "Description optionnelle pour la playlist.",
-            },
-            "lancer": {
-                "type": "boolean",
-                "description": "Si vrai, lance immédiatement la lecture de la playlist créée (défaut : false).",
-            },
-        },
-        "required": ["nom", "morceaux"],
-    },
-    lent=True,
-    phrase_attente="Je crée ta playlist sur Spotify.",
-    mcp_expose=False,
-    affichage="toujours",
-)
-def _creer_playlist_locale(nom, morceaux, description=""):
+        "properties": {"titre": {"type": "string"}, "artiste": {"type": "string"}},
+        "required": ["titre", "artiste"]}}},
+    "required": ["morceaux"],
+}
+_NOMBRE_DEMANDE = re.compile(r"\b(\d{1,2}) (?:titres?|morceaux|chansons?|sons?|openings?|endings?)\b", re.I)
+
+
+def _proposer_morceaux(theme):
+    """« Titre - Artiste » choisis par le cerveau, ou [] s'il ne repond pas. Un theme musical
+    n'a rien de prive : le cerveau cloud connait la musique mieux que le modele local."""
+    from core.ollama_local import discuter
+    cite = _NOMBRE_DEMANDE.search(str(theme or ""))
+    nombre = max(5, min(int(cite.group(1)), 50)) if cite else 15
+    modele = str(reglage("ollama.modele_cloud", "") if reglage("ollama.cerveau_cloud", False)
+                 else reglage("ollama.modele", ""))
+    try:
+        texte = discuter(CONSIGNE_PLAYLIST, f"Theme : {theme}\nNombre de morceaux : {nombre}",
+                         modele=modele, format_json=SCHEMA_PLAYLIST, timeout=60)
+        # Le modele cloud entoure parfois son JSON de balises Markdown.
+        objet = re.search(r"\{.*\}", texte, re.S)
+        proposes = [f"{m['titre'].strip()} - {m['artiste'].strip()}"
+                    for m in json.loads(objet.group() if objet else texte).get("morceaux", [])]
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as erreur:
+        LOG.warning("playlist : aucune proposition (%s)", str(erreur)[:120])
+        return []
+    return list(dict.fromkeys(proposes))[:nombre]
+
+
+def _creer_playlist_locale(nom, morceaux, description="", lancer=True):
+    """Playlist du lecteur mpv (fenetre Musique du HUD), lancee sur le premier titre."""
     from tools import lecteur
-    nom = " ".join(str(nom or "").split())[:60] or "Ma playlist Jarvis"
+    nom = " ".join(str(nom or "").split())[:56] or "Ma playlist Jarvis"
     if isinstance(morceaux, str):
         morceaux = [m for m in re.split(r"[\n;,]+", morceaux) if m.strip()]
     titres = [" ".join(str(m).split())[:300] for m in (morceaux or []) if str(m).strip()][:50]
@@ -954,10 +962,16 @@ def _creer_playlist_locale(nom, morceaux, description=""):
         # un theme (« openings de City Hunter ») devient une recherche YouTube
         theme = re.sub(r"^playlist (?:creee|cree|créée) par jarvis : ", "", str(description or ""), flags=re.I).strip()
         titres = [theme or nom]
-    try:
-        playlist = lecteur.creer_playlist(nom)
-    except ValueError as erreur:
-        return f"Je n'ai pas pu créer la playlist : {erreur}"
+    playlist = None
+    for essai in range(1, 10):           # redemander le meme theme ne doit pas echouer
+        try:
+            playlist = lecteur.creer_playlist(nom if essai == 1 else f"{nom} {essai}")
+            break
+        except ValueError as erreur:
+            if "déjà" not in str(erreur):
+                return f"Je n'ai pas pu créer la playlist : {erreur}"
+    if playlist is None:
+        return f"Je n'ai pas pu créer la playlist : le nom « {nom} » est déjà trop utilisé."
     ajoutes = 0
     for titre in titres:
         try:
@@ -965,20 +979,62 @@ def _creer_playlist_locale(nom, morceaux, description=""):
             ajoutes += 1
         except ValueError:
             continue
-    return (f"Spotify n'est pas configuré : j'ai créé la playlist locale « {playlist['nom']} » "
-            f"avec {ajoutes} titre{'s' if ajoutes > 1 else ''}. Elle est dans la fenêtre Musique ; "
-            "dis « lis la playlist " + playlist["nom"] + " » pour l'écouter.")
+    phrase = (f"J'ai préparé la playlist locale « {playlist['nom']} » : {ajoutes} "
+              f"titre{'s' if ajoutes > 1 else ''}, dont {', '.join(titres[:3])}.")
+    if not lancer:
+        return phrase + f" Dis « lis la playlist {playlist['nom']} » pour l'écouter."
+    try:
+        lecteur.lire_playlist(playlist["id"])
+    except (ValueError, RuntimeError) as erreur:
+        return phrase + f" Elle est prête, mais la lecture n'a pas démarré : {erreur}"
+    return phrase + " C'est parti."
 
 
-def creer_playlist(nom: str, morceaux, description: str = "", lancer: bool = False) -> str:
-    """Crée une playlist sur le compte Spotify et ajoute les morceaux recherchés."""
-    if not _configure():
-        # Sans Spotify : playlist locale du lecteur mpv (fenetre Musique du HUD).
-        return _creer_playlist_locale(nom, morceaux, description)
-
+@outil(
+    nom="creer_playlist",
+    description="Crée une nouvelle playlist sur le compte Spotify et y ajoute une liste de morceaux / titres / chansons. "
+                "Pour toute demande de playlist, même vague : « une playlist pour travailler », « propose-moi "
+                "une playlist chill », « crée une playlist avec 30 openings ». Donne le thème dans 'theme' : "
+                "Jarvis choisit les morceaux. Remplis 'morceaux' seulement si l'utilisateur cite des titres.",
+    parametres={
+        "type": "object",
+        "properties": {
+            "nom": {
+                "type": "string",
+                "description": "Nom court de la playlist (ex: 'Top Openings Anime', 'Sélection Rock').",
+            },
+            "morceaux": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Titres cités par l'utilisateur ('Titre - Artiste'), sinon vide.",
+            },
+            "theme": {
+                "type": "string",
+                "description": "Ce que l'utilisateur veut entendre : ambiance, genre, moment, nombre de titres.",
+            },
+            "description": {
+                "type": "string",
+                "description": "Description optionnelle pour la playlist.",
+            },
+            "lancer": {
+                "type": "boolean",
+                "description": "Faux seulement si l'utilisateur ne veut pas l'écouter tout de suite.",
+            },
+        },
+        "required": ["nom"],
+    },
+    lent=True,
+    phrase_attente="Je prépare ta playlist.",
+    mcp_expose=False,
+    affichage="toujours",
+    final=True,          # le resultat est dit tel quel : le modele ne peut pas annoncer une reussite
+)
+def creer_playlist(nom: str, morceaux=None, description: str = "", lancer: bool = True,
+                   theme: str = "") -> str:
+    """Compose la playlist, sur Spotify s'il repond, sinon dans le lecteur local."""
     nom = str(nom or "").strip()
-    if not nom:
-        return "Précise le nom de la playlist à créer."
+    sujet = str(theme or "").strip() or re.sub(
+        r"^playlist (?:creee|cree|créée) par jarvis\s*:\s*", "", str(description or ""), flags=re.I).strip() or nom
 
     if isinstance(morceaux, str):
         if "\n" in morceaux:
@@ -994,21 +1050,32 @@ def creer_playlist(nom: str, morceaux, description: str = "", lancer: bool = Fal
     else:
         liste_titres = []
 
+    # Un theme, ou un seul titre : a Jarvis de proposer une vraie liste.
+    if len(liste_titres) < 2 and sujet:
+        liste_titres = _proposer_morceaux(sujet) or liste_titres
+
+    if not _configure():
+        return _creer_playlist_locale(nom, liste_titres, sujet, lancer)
+    if not nom:
+        return "Précise le nom de la playlist à créer."
+
     if not liste_titres:
         # Pas de liste explicite : chercher des titres sur Spotify via le thème/nom
-        theme_recherche = (description.replace("Playlist créée par Jarvis :", "").strip()
-                           if description else nom)
         try:
-            morceaux_trouves = _chercher_morceaux_par_theme(theme_recherche)
+            morceaux_trouves = _chercher_morceaux_par_theme(sujet)
         except Exception:
             morceaux_trouves = []
         if not morceaux_trouves:
-            return (f"Je n'ai pas pu trouver de morceaux correspondant à « {theme_recherche} » "
+            return (f"Je n'ai pas pu trouver de morceaux correspondant à « {sujet} » "
                     "sur Spotify. Précise des titres ou des artistes.")
         liste_titres = morceaux_trouves
 
     try:
-        me = _me()
+        try:
+            me = _me()
+        except (ValueError, requests.RequestException):
+            # L'API Spotify refuse les comptes sans Premium : le lecteur local prend le relais.
+            return _creer_playlist_locale(nom, liste_titres, sujet, lancer)
         uid = me.get("id")
         if not uid:
             return "Impossible de récupérer ton identifiant Spotify."

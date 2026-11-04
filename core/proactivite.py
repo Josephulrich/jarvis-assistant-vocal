@@ -1,6 +1,7 @@
 """Planificateur local opt-in pour les briefs et la préparation des réunions."""
 from __future__ import annotations
 
+import ctypes
 import datetime as dt
 import logging
 import sqlite3
@@ -70,23 +71,51 @@ def _parler(texte: str) -> None:
     voix.parler(texte)
 
 
+class _DerniereSaisie(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+def _pc_utilise(seuil_secondes: int = 900) -> bool:
+    """Clavier ou souris touches recemment. Sans reponse de Windows : on suppose que oui."""
+    try:
+        info = _DerniereSaisie(cbSize=ctypes.sizeof(_DerniereSaisie))
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return True
+        ecoule = (ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF
+        return ecoule < seuil_secondes * 1000
+    except (AttributeError, OSError):
+        return True
+
+
 def annoncer_rappels(maintenant: dt.datetime | None = None) -> None:
-    """Dit les rappels dus ; un rappel n'est marque fait qu'une fois dit."""
+    """Dit les rappels dus ; un rappel n'est termine qu'une fois dit ou volontairement tu."""
     if not _voix_prete():
         return
-    from core import rappels
+    from core import rappels, voix
+    if voix.occupe():                  # pas au milieu d'un echange : il sera dit juste apres
+        return
     maintenant = maintenant or dt.datetime.now().astimezone()
     for rappel in rappels.dus(maintenant):
         try:
-            _parler(rappels.annonce(rappel, maintenant))
+            if not rappels.a_taire(rappel, maintenant, _pc_utilise() if rappel["discret"] else True):
+                phrase = rappels.annonce(rappel, maintenant)
+                _parler(phrase)
+                if not rappel["discret"]:      # la routine sante ne te suit pas sur le telephone
+                    from core import telegram_bot
+                    telegram_bot.notifier(phrase)
         except Exception:
             LOG.exception("Annonce du rappel %s", rappel["id"])
             return
-        rappels.marquer_fait(rappel["id"])
+        rappels.accomplir(rappel, maintenant)
 
 
 def _boucle_rappels() -> None:
     """A part des briefs : un brief lent ne doit jamais retarder un rappel."""
+    try:
+        from core import rappels
+        rappels.semer(reglage("proactivite.routine_sante", []))
+    except Exception:
+        LOG.exception("Routine sante")
     while not _ARRET.is_set():
         try:
             annoncer_rappels()
@@ -100,8 +129,14 @@ def _brief_matin() -> str:
     return faire_brief()
 
 
+def bilan_journee() -> str:
+    """Le bilan, seulement quand on le demande (ou si proactivite.brief_soir est active)."""
+    return _brief_soir()
+
+
 def _brief_soir() -> str:
     morceaux = ["Voici le bilan de ta journée."]
+    agenda_lu = False
     try:
         from tools.agenda import _chemin, evenements_entre
         token = _chemin("agenda.token", "google_token.json")
@@ -111,6 +146,7 @@ def _brief_soir() -> str:
             debut = dt.datetime.combine(demain, dt.time.min, tzinfo=maintenant.tzinfo)
             fin = debut + dt.timedelta(days=1)
             evenements = evenements_entre(debut, fin)
+            agenda_lu = True
             if evenements:
                 details = "; ".join(
                     f"{evenement['debut'].astimezone():%H:%M} {evenement['titre']}"
@@ -126,6 +162,10 @@ def _brief_soir() -> str:
             morceaux.append(f"Il te reste {len(taches)} tâches : {noms}.")
     except Exception:
         LOG.exception("Brief du soir : tâches")
+    if not agenda_lu:                  # ne jamais dire « rien de prevu » sans avoir pu regarder
+        morceaux.append("Je n'ai pas pu lire ton agenda, donc je ne sais pas ce que tu as demain.")
+    elif len(morceaux) == 1:
+        return "Rien à signaler : pas de tâche en attente, et rien de prévu demain."
     return " ".join(morceaux)
 
 
@@ -247,11 +287,11 @@ def executer_cycle(maintenant: dt.datetime | None = None) -> None:
     if not bool(reglage("proactivite.actif", False)):
         return
     maintenant = maintenant or dt.datetime.now().astimezone()
-    if bool(reglage("proactivite.brief_matin", True)):
+    if bool(reglage("proactivite.brief_matin", False)):
         _executer_journalier(
             "matin", _heure("proactivite.heure_matin", "08:30"),
             _brief_matin, maintenant)
-    if bool(reglage("proactivite.brief_soir", True)):
+    if bool(reglage("proactivite.brief_soir", False)):
         _executer_journalier(
             "soir", _heure("proactivite.heure_soir", "20:30"),
             _brief_soir, maintenant)

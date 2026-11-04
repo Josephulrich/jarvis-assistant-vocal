@@ -87,5 +87,43 @@ class HudControlsTests(unittest.TestCase):
         self.assertNotIn("secret-eleven", brut)
 
 
+class CurseurCerveauTests(unittest.TestCase):
+    def appliquer(self, valeur, valeurs=None):
+        from core import panneau
+        valeurs = {"ollama.modele": "granite4.2:8b", "ollama.modele_cloud": "gemma4:cloud",
+                   "ollama.cerveau_cloud": False, **(valeurs or {})}
+        with patch.object(panneau, "reglage", side_effect=lambda c, d=None: valeurs.get(c, d)), \
+                patch.object(panneau, "definir") as definir, \
+                patch("core.routage.definir_mode") as mode:
+            return panneau.definir_cerveau(valeur), definir, mode
+
+    def test_bascule_immediate_dans_les_deux_sens(self):
+        for valeur, attendu in (("local", False), ("cloud", True)):
+            resultat, definir, mode = self.appliquer(valeur)
+            self.assertTrue(resultat["ok"])
+            definir.assert_called_once_with("ollama.cerveau_cloud", attendu)
+            mode.assert_called_once()
+
+    def test_refus(self):
+        self.assertFalse(self.appliquer("n'importe quoi")[0]["ok"])
+        resultat, definir, _ = self.appliquer("cloud", {"ollama.modele_cloud": ""})
+        self.assertFalse(resultat["ok"])
+        definir.assert_not_called()
+
+    def test_noms_courts(self):
+        from core import panneau
+        self.assertEqual(panneau._nom_court("granite4.2:8b"), "Granite")
+        self.assertEqual(panneau._nom_court("gemma4:cloud"), "Gemma")
+
+    def test_en_local_la_phrase_ne_part_pas_a_l_aiguilleur_cloud(self):
+        from core import aiguilleur
+        valeurs = {"aiguilleur.actif": True, "aiguilleur.modele": "gemma4:cloud",
+                   "ollama.cerveau_cloud": False}
+        with patch.object(aiguilleur, "reglage", side_effect=lambda c, d=None: valeurs.get(c, d)), \
+                patch.object(aiguilleur, "_demander") as demander:
+            self.assertIsNone(aiguilleur.choisir("quelle heure est-il a Tokyo"))
+        demander.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

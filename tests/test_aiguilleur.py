@@ -7,7 +7,7 @@ from core.llm import Bloc, ProviderLLM, Reponse
 
 
 def reglages(**autres):
-    valeurs = {"aiguilleur.actif": True, "aiguilleur.modele": "gemma4:cloud",
+    valeurs = {"aiguilleur.actif": True, "aiguilleur.modele": "gemma4:cloud", "ollama.cerveau_cloud": True,
                "ollama.modele": "granite4.2:8b", **autres}
     return lambda c, d=None: valeurs.get(c, d)
 

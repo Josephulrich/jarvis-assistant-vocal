@@ -8,8 +8,8 @@ les sessions. Code : `core/taches.py` (base), `tools/taches.py` (outils vocaux),
 |---|---|
 | « ajoute appeler le dentiste à ma liste de tâches » | ajoute à la liste « tâches » |
 | « mets du lait sur ma liste de courses » | ajoute à la liste « courses » |
-| « rappelle-moi de poster le courrier » | ajoute une tâche |
-| « rappelle-moi demain à 9h de payer le loyer » | ajoute « payer le loyer (demain à 9h) » et **dit** qu'il ne sait pas encore rappeler à heure fixe |
+| « rappelle-moi de poster le courrier » | programme un rappel à un moment choisi par Jarvis (voir [docs/proactivite.md](./proactivite.md)) |
+| « rappelle-moi demain à 9h de payer le loyer » | programme un rappel à cette heure |
 | « note que le code du portail est 1234 » | ajoute une note |
 | « note cette idée : … » | ajoute une idée (liste « idées », lue par « sors-moi une idée ») |
 | « qu'est-ce que j'ai à faire ? », « ma liste de tâches », « ma liste de courses » | lit la liste numérotée (8 premiers), le reste à l'écran |

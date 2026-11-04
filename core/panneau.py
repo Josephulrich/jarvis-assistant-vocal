@@ -440,6 +440,36 @@ def _hermes_definir_modele(modele):
 
 # ============================================================== modele actif
 
+def _nom_court(modele):
+    """« granite4.2:8b » -> « Granite », « gemma4:cloud » -> « Gemma »."""
+    return re.sub(r"[\d.]+$", "", str(modele or "").split(":")[0]).capitalize()
+
+
+def etat_cerveau():
+    """Position du curseur local / cloud, sans aucune donnee sensible."""
+    local, cloud = reglage("ollama.modele", ""), reglage("ollama.modele_cloud", "")
+    return {"position": "cloud" if reglage("ollama.cerveau_cloud", False) else "local",
+            "local": _nom_court(local), "cloud": _nom_court(cloud), "cloud_possible": bool(cloud)}
+
+
+def definir_cerveau(position):
+    """Bascule immediate. Local : plus rien de la conversation ne part au cloud.
+    Cloud : le tri de confidentialite reste actif, le sensible reste sur le PC."""
+    position = str(position or "").strip().lower()
+    if position not in {"local", "cloud"}:
+        return {"ok": False, "message": "Position du cerveau invalide."}
+    etat = etat_cerveau()
+    if position == "cloud" and not etat["cloud_possible"]:
+        return {"ok": False, "message": "Aucun modele cloud : renseigne ollama.modele_cloud dans config.yaml."}
+    definir("ollama.cerveau_cloud", position == "cloud")
+    from core.routage import definir_mode
+    definir_mode("local", raison=f"curseur cerveau {position}")
+    if position == "local":
+        return {"ok": True, "message": f"{etat['local']} prend la main : ta conversation reste sur le PC, "
+                                       "et les services en ligne passent par Tor."}
+    return {"ok": True, "message": f"{etat['cloud']} prend la main. Ce qui est sensible reste sur le PC."}
+
+
 def _definir_actif(backend, modele, profil="hybride", fournisseur=""):
     backend = (backend or "").lower()
     if modele and not _nom_valide(modele):

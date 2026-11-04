@@ -255,12 +255,29 @@ agenda:                        # Google Agenda, API officielle OAuth2 (voir docs
   calendriers: []                # noms (ou ids) des agendas a LIRE ; vide = tous.
                                  # Pour lister les tiens : uv run python -m tools.agenda
 
+telegram:                       # parler a Jarvis depuis ton telephone (docs/telegram.md)
+  token: ""                     # jeton donne par @BotFather, a garder secret
+  utilisateur: 0                # ton numero de compte (@userinfobot) : seul ce compte commande
+  rappels: true                 # envoie aussi tes rappels sur Telegram
+  reponse_vocale: true          # repond a un vocal par un vocal, en plus du texte
+  domaines: []                  # sujets du bouton Veille tech, en anglais ; vide = electronique et embarque
+
+anonymat:                       # curseur du cerveau sur local : internet par Tor (docs/anonymat.md)
+  hote: "127.0.0.1"
+  port: 9050
+  nom: ""                       # ton nom de famille, retire des recherches envoyees
+  toujours: false               # true : Tor aussi avec le cerveau cloud
+
 proactivite:                    # briefs et préparations locales, jamais actifs sans opt-in
   actif: false
-  # Les rappels dates (« rappelle-moi demain a 18 h ») marchent meme si actif est a false.
-  brief_matin: true
+  # Les rappels (« rappelle-moi demain a 18 h », « tous les soirs ») marchent meme si actif est a false.
+  # Routine facultative, dite seulement si le PC est utilise. Exemple :
+  #   - {texte: "il est l'heure d'aller dormir", heure: "23:30"}
+  #   - {texte: "boire un verre d'eau", toutes_minutes: 180}
+  routine_sante: []
+  brief_matin: false              # brief et bilan : sur demande, sauf si tu les actives ici
   heure_matin: "08:30"
-  brief_soir: true
+  brief_soir: false
   heure_soir: "20:30"
   preparer_reunions: true
   avance_reunion_minutes: 15
