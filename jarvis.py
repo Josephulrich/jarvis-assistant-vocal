@@ -83,6 +83,8 @@ SEUIL_PAROLE_SUR = config.reglage("assistant.seuil_parole", 0.025)   # au-dessus
 SEUIL_SILENCE = config.reglage("assistant.seuil_silence", 0.010)     # en-dessous = silence
 SILENCE_FIN = config.reglage("assistant.silence_fin", 1.2)           # s de silence -> fin de phrase
 DUREE_MAX = config.reglage("assistant.duree_max", 20)                # s max d'enregistrement
+ATTENTE_PAROLE = config.reglage("assistant.attente_parole", 6)       # s pour commencer a parler apres le reveil
+BLOCS_PAROLE = 3             # 240 ms de son pour compter comme parole : le bip en dure 120
 BLOCS_AVANT_VERIF = 5      # 5 x 80 ms = 0,4 s de parole continue
 DELAI_ENTRE_VERIFS = 1.0
 
@@ -1336,7 +1338,7 @@ def _calibrer_seuils(flux, secondes=1.0):
     return seuil_silence, seuil_parole
 
 
-def capturer(flux, tampon, duree_min=0.6, attente_debut=None):
+def capturer(flux, tampon, duree_min=0.6, attente_debut=None, parole_commencee=False):
     """Enregistre depuis le micro jusqu'au silence. Renvoie l'audio ou None.
 
     duree_min : durée minimale (s) en dessous de laquelle on considère qu'il n'y
@@ -1344,11 +1346,15 @@ def capturer(flux, tampon, duree_min=0.6, attente_debut=None):
     attente_debut : temps laissé pour COMMENCER à parler avant d'abandonner (par
     défaut SILENCE_FIN). Plus long pour une confirmation (laisser le temps de
     répondre « oui/non »). Une fois la parole commencée, la fin reste sur
-    SILENCE_FIN de silence."""
+    SILENCE_FIN de silence. Sans parole, rien n'est renvoyé : le tampon ne contient
+    que le mot d'activation.
+    parole_commencee : la phrase a déjà commencé (suite, ou dit par-dessus Jarvis)."""
     morceaux = list(tampon)
     debut = time.time()
     dernier_son = time.time()
-    a_parle = False
+    a_parle = parole_commencee
+    blocs_voix = 0
+    pic = 0.0
     seuil_debut = attente_debut if attente_debut is not None else SILENCE_FIN
 
     while True:
@@ -1356,20 +1362,28 @@ def capturer(flux, tampon, duree_min=0.6, attente_debut=None):
         morceaux.append(bloc)
         _hud("niveau", _niv_hud(bloc))
 
-        if niveau(bloc) > SEUIL_SILENCE:
+        son = niveau(bloc)
+        pic = max(pic, son)
+        blocs_voix = blocs_voix + 1 if son > SEUIL_SILENCE else 0
+        if blocs_voix >= BLOCS_PAROLE or (a_parle and blocs_voix):
             dernier_son = time.time()
             a_parle = True
         # Avant de parler : on patiente jusqu'a seuil_debut. Apres : fin de phrase
         # des SILENCE_FIN de silence.
-        limite = SILENCE_FIN if a_parle else seuil_debut
-        if time.time() - dernier_son > limite:
+        if a_parle and time.time() - dernier_son > SILENCE_FIN:
             break
+        if not a_parle and time.time() - debut > seuil_debut:
+            tampon.clear()
+            LOG.info("ecoute : aucune parole en %.1f s (pic %.3f, seuil %.3f)",
+                     seuil_debut, pic, SEUIL_SILENCE)
+            return None
         if time.time() - debut > DUREE_MAX:
             print("  (trop long, je coupe)")
             break
 
     tampon.clear()
     audio = np.concatenate(morceaux)
+    LOG.info("ecoute : %.1f s (pic %.3f)", len(audio) / TAUX, pic)
     return audio if len(audio) >= TAUX * duree_min else None
 
 
@@ -1663,6 +1677,9 @@ def traiter(audio, whisper, historique, flux, reveil):
 
     if not question or len(question) < 3:
         print("  (rien compris)\n")
+        LOG.info("ecoute : parole entendue, transcription vide")
+        _hud("etat", "parole")
+        dire("Je n'ai pas compris.")
         return False
 
     print(f"  Vous : {question}")
@@ -2165,11 +2182,14 @@ def main():
                                      daemon=True).start()
                 bip()
 
+            deja_commencee = suite
             if _DEBUT_QUESTION[0] is not None:
                 tampon.clear()
                 tampon.append(_DEBUT_QUESTION[0])   # debut dit par-dessus Jarvis
                 _DEBUT_QUESTION[0] = None
-            audio = capturer(flux, tampon)
+                deja_commencee = True
+            audio = capturer(flux, tampon, parole_commencee=deja_commencee,
+                             attente_debut=None if deja_commencee else ATTENTE_PAROLE)
             if audio is None:
                 print("  (rien entendu)\n")
                 continue

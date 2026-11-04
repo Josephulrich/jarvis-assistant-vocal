@@ -195,6 +195,7 @@ assistant:
   # seuil_silence: 0.010       # en-dessous = silence (fin de phrase). Baisse si micro peu sensible
   # seuil_parole: 0.025        # au-dessus = parole sure (reprise sans wake word)
   silence_fin: 1.2             # secondes de silence avant de considerer la phrase finie
+  attente_parole: 6            # secondes pour commencer a parler apres le mot d'activation
   duree_max: 20                # duree max d'un enregistrement (secondes)
   attente_confirmation: 3.0    # secondes laissees pour repondre oui/non a une confirmation
   max_tours_outils: 6           # anti-boucle : nb max de cycles LLM -> outils par demande
