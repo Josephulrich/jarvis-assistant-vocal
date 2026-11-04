@@ -83,3 +83,9 @@ finances/*
 # Captures d'ecran temporaires du HUD (contenu personnel)
 web/temp/
 outils_externes/
+
+# Local a ce poste
+.vscode/
+*.code-workspace
+MODE_EMPLOI.html
+inbox/
